@@ -239,15 +239,29 @@ fn yaowang(body: &str) -> Option<(&str, &str)> {
 }
 
 fn yecha(body: &str) -> Option<(&str, &str)> {
-    let (intro, name_and_location) = body.split_once("携带宝贝的梦")?;
-    // 快速引擎在公告中会把「魇」读成「魔」、「叉」读成「又」。仍须匹配完整的出现地点句式。
-    let location = ["魇夜叉", "夜叉", "魔夜叉", "魔夜又"]
+    let (sender, rest) = body.strip_prefix("突然受到")?.split_once("的惊扰")?;
+    if sender.is_empty() || sender.chars().count() > 16 || sender.contains("突然受到") {
+        return None;
+    }
+    let rest = rest.strip_prefix(['，', ',']).unwrap_or(rest);
+    let rest = rest.strip_prefix("一群携带宝贝的梦")?;
+    // 快速引擎会把「魇」读成「魔」、「叉」读成「又」。
+    let rest = ["魇夜叉", "夜叉", "魔夜叉", "魔夜又"]
         .iter()
-        .find_map(|name| name_and_location.strip_prefix(*name))?;
-    let sender = intro.strip_prefix("突然受到")?.split_once("的惊扰")?.0;
-    let location = location.trim_start_matches('又').strip_prefix("跑到了")?;
-    let (scene, _) = location.split_once(['，', ','])?;
-    Some((sender, map_name(scene)?))
+        .find_map(|name| rest.strip_prefix(*name))?;
+    let rest = rest.strip_prefix('又').unwrap_or(rest);
+    let location = rest.strip_prefix("跑到了")?;
+    // 地图后要有句界；OCR 漏读逗号时，用公告下一句确认地图已读完整。
+    let end = [location.find(['，', ',']), location.find("三界勇士")]
+        .into_iter()
+        .flatten()
+        .min()?;
+    let scene = match map_name(&location[..end])? {
+        name @ ("花果山" | "长寿郊外" | "大唐境外") => name,
+        "北俱芦洲" | "北俱芦州" | "北俱庐州" => "北俱芦洲",
+        _ => return None,
+    };
+    Some((sender, scene))
 }
 
 fn yiguan(body: &str) -> Option<(&str, String)> {
@@ -490,6 +504,43 @@ mod tests {
         let hits = || candidates(&lines, &filter(ReminderKind::Yecha, &[]));
         assert!(speech(&seen.absorb(hits(), 3)).is_empty());
         assert!(speech(&SeenMessages::default().absorb(hits(), 4)).is_empty());
+    }
+
+    #[test]
+    fn yecha_ignores_spliced_messages_and_invalid_destinations() {
+        let lines = [
+            "[系统]突然受到少侠的惊扰，已结束。",
+            "有人转述一群携带宝贝的梦魇夜叉跑到了花果山，",
+            "[系统]突然受到的惊扰，一群携带宝贝的梦夜叉跑到了花果山，",
+            "[系统]突然受到甲的惊扰，一群携带宝贝的梦夜叉跑到了花果山附近集合，",
+            "[系统]突然受到乙的惊扰，一群携带宝贝的梦夜叉跑到了大唐国境，",
+            "[系统]突然受到丙的惊扰，一群携带宝贝的梦夜叉跑到了花果山",
+        ]
+        .map(String::from);
+        assert!(candidates(&lines, &filter(ReminderKind::Yecha, &[])).is_empty());
+    }
+
+    #[test]
+    fn yecha_deduplicates_map_spellings_and_keeps_distinct_spawns() {
+        let hits = |sender: &str, location: &str| {
+            let lines = [
+                format!("[系统]突然受到{sender}的惊扰,一群携带宝贝的梦魔夜又跑到了"),
+                location.to_owned(),
+            ];
+            candidates(&lines, &filter(ReminderKind::Yecha, &[]))
+        };
+        let mut seen = SeenMessages::default();
+        let baseline = hits("一梦8.年", "北俱芦州三界勇士们赶紧去寻找他们吧，");
+        assert_eq!(baseline.len(), 1);
+        assert!(seen.absorb(baseline, 0).is_empty());
+        assert!(seen.absorb(hits("一梦8.年", "北俱芦洲，"), 1).is_empty());
+        let alerts = seen.absorb(hits("逐鹿·天下", "北俱庐州，"), 2);
+        assert_eq!(alerts.len(), 1);
+        assert_eq!(alerts[0].1.scene, "北俱芦洲");
+        for scene in ["花果山", "长寿郊外", "大唐境外"] {
+            let hits = hits("逐鹿·天下", &format!("{scene}，"));
+            assert_eq!(seen.absorb(hits, 3).len(), 1);
+        }
     }
 
     #[test]

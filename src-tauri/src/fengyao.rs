@@ -402,11 +402,8 @@ pub fn fengyao_capture(hwnd: i64) -> Result<WindowShot, String> {
             .find(|w| w.hwnd == hwnd)
             .ok_or("聊天窗口已关闭，请刷新列表")?
             .title;
-        let capture = crate::window_capture::WindowCapture::open(hwnd)?;
+        let mut capture = crate::window_capture::WindowCapture::open(hwnd)?;
         let frame = capture.frame()?;
-        if frame.is_blank() {
-            return Err("聊天窗口画面不可见，请还原窗口".into());
-        }
         Ok(WindowShot {
             image: crate::window_capture::image_url(&frame),
             width: frame.width,
@@ -661,7 +658,7 @@ fn watch(app: tauri::AppHandle, config: WatchConfig, generation: u64) {
             if capture.is_none() {
                 capture = Some(crate::window_capture::WindowCapture::open(config.hwnd)?);
             }
-            let Some((at, frame)) = capture.as_ref().ok_or("捕获尚未建立")?.next_frame()?
+            let Some((at, frame)) = capture.as_mut().ok_or("捕获尚未建立")?.next_frame()?
             else {
                 return if previous.is_some() {
                     Ok(None)
@@ -670,9 +667,6 @@ fn watch(app: tauri::AppHandle, config: WatchConfig, generation: u64) {
                 };
             };
             arrived = Some(at);
-            if frame.is_blank() {
-                return Err("聊天窗口画面不可见，暂停读取；请还原窗口".into());
-            }
             let r = &config.region;
             if frame.width != r.frame_width || frame.height != r.frame_height {
                 return Err("聊天窗口尺寸或缩放已变化，请停止后重新开始监听".into());
@@ -903,6 +897,22 @@ mod tests {
             &config().reminders[0]
         )
         .is_empty());
+    }
+
+    #[test]
+    fn new_wanzi_spawn_alerts_once_despite_misread_ending() {
+        let lines = [
+            "[系统]香坊大吡花挖宝时不慎挖塌了妖怪的房子，一群无家可归的妖怪正在碗子山寻鲜闹事".into(),
+            "各路英雄快前往平乱心！".into(),
+        ];
+        let config = config();
+        let hits = || candidates(&lines, &config.reminders[0]);
+        let mut seen = SeenMessages::default();
+        assert!(seen.absorb(vec![], 0).is_empty());
+        let alerts = seen.absorb(hits(), 1);
+        assert_eq!(alerts.len(), 1);
+        assert_eq!(alerts[0].1.scene, "碗子山");
+        assert!(seen.absorb(hits(), 2).is_empty());
     }
 
     #[test]

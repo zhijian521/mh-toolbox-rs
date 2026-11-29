@@ -312,10 +312,20 @@ fn capture(hdc: HDC, x: i32, y: i32, width: i32, height: i32) -> Result<Frame, S
         }
 
         let previous = SelectObject(hdc_mem, HGDIOBJ(bitmap.0));
+        if previous.is_invalid() {
+            let _ = DeleteObject(HGDIOBJ(bitmap.0));
+            let _ = DeleteDC(hdc_mem);
+            return Err("选择截屏位图失败".to_string());
+        }
         let blit = BitBlt(hdc_mem, 0, 0, width, height, Some(hdc), x, y, SRCCOPY);
 
-        let mut result = Err("BitBlt 失败".to_string());
-        if blit.is_ok() {
+        // GetDIBits 只能读取已从设备上下文中移出的位图。
+        let restored = SelectObject(hdc_mem, previous);
+        let result = if restored.is_invalid() {
+            Err("释放截屏位图选择失败".to_string())
+        } else if blit.is_err() {
+            Err("BitBlt 失败".to_string())
+        } else {
             // biHeight 取负数 = 自上而下的行序，与 WinRT 的位图约定一致。
             let mut info = BITMAPINFO {
                 bmiHeader: BITMAPINFOHEADER {
@@ -339,20 +349,19 @@ fn capture(hdc: HDC, x: i32, y: i32, width: i32, height: i32) -> Result<Frame, S
                 &mut info,
                 DIB_RGB_COLORS,
             );
-            if lines == 0 {
-                result = Err("GetDIBits 失败".to_string());
+            if lines != height {
+                Err(format!("截屏位图读取不完整（{lines}/{height} 行）"))
             } else {
-                result = Ok(Frame {
+                Ok(Frame {
                     width: width as u32,
                     height: height as u32,
                     bgra: buf,
-                });
+                })
             }
-        }
+        };
 
-        SelectObject(hdc_mem, previous);
-        let _ = DeleteObject(HGDIOBJ(bitmap.0));
         let _ = DeleteDC(hdc_mem);
+        let _ = DeleteObject(HGDIOBJ(bitmap.0));
         result
     }
 }
