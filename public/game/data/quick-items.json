@@ -194,6 +194,11 @@
             "id": 39,
             "name": "法宝任务书",
             "file": "item-39.png"
+        },
+        {
+            "id": 41,
+            "name": "储灵袋",
+            "file": "item-41.png"
         }
     ],
     "variable": [

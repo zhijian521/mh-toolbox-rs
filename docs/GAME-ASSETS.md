@@ -27,7 +27,7 @@ public/game/
 │   ├── school/      school-skill-<门派>-<n>  门派技能 147
 │   ├── gear/        gear-<部位>-<nn>    装备 83（7 部位，60 级以上）
 │   ├── weapon/      weapon-<种类>-<等级> 武器 231（21 组，60 级以上）
-│   ├── item/        item-<id>.png|gif   速记物品 59（id 即单价表的键）
+│   ├── item/        item-<id>.png|gif   速记物品（id 即单价表的键）
 │   ├── lingshi/     ling-<部位>-<等级>  灵饰 20（4 部位 × 60~140）
 │   ├── yupo/        yupo-<yin|yang>     玉魄 2（不分级）
 │   ├── pet-basic/   pet-basic-<ID>.png  召唤兽低级技能 68
@@ -39,7 +39,7 @@ public/game/
     ├── schools.json  门派 21 家 + 每家七项门派技能 + 上限（cap）
     ├── skills.json   生活 21 / 剧情 11（有序名录，下标即图标序号）
     ├── pet-skills.json  召唤兽技能名称、分类、原图映射与缺图项
-    ├── quick-items.json  速记物品 59（固定价 38 / 浮动价 21）+ 图标文件名
+    ├── quick-items.json  速记物品（按固定价、浮动价分组）+ 图标文件名
     ├── character-rules.json  角色模板、装备选项、OCR 标签与强化系数
     ├── activities.json  活动周期与时段
     └── gameplay.json  物价分类、旧名称线索、抓鬼参数与藏宝阁手续费

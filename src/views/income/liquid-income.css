@@ -99,10 +99,21 @@
     gap: 12px;
 }
 .liquid-income-page .today-dump .grid {
-    max-height: 320px;
     overflow-y: auto;
     scrollbar-width: none;
     padding: 3px;
+}
+@container income (width > 760px) {
+    /* 并排时由左侧物品速记决定行高，图标区占满标题与净额之间的空间。 */
+    .liquid-income-page .today-dump .grid {
+        flex: 1;
+        contain: size;
+    }
+}
+@container income (width <= 760px) {
+    .liquid-income-page .today-dump .grid {
+        max-height: 320px;
+    }
 }
 .liquid-income-page .chart-block .section-head {
     align-items: center;

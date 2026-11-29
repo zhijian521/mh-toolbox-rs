@@ -52,6 +52,14 @@ describe('门派表（game/data/schools.json）', () => {
     });
 });
 
+describe('收益速记物品', () => {
+    it('储灵袋使用独立固定单价和配套图标', () => {
+        const { fixed, variable } = gameData().quickItems;
+        expect(fixed).toContainEqual({ id: 41, name: '储灵袋', file: 'item-41.png' });
+        expect(variable.some((item) => item.name === '储灵袋')).toBe(false);
+    });
+});
+
 describe('技能名录（game/data/skills.json）', () => {
     it('生活 21 项、剧情 11 项', () => {
         /* 这两个数字与 `public/game/icons/` 里 `skill-*` / `story-*` 的文件数**是同一件事**：
