@@ -72,7 +72,7 @@
     place-items: center;
     width: calc(24px * var(--fs-scale));
     height: calc(24px * var(--fs-scale));
-    color: var(--shortcut-color);
+    color: var(--indigo-ink);
     --icon-size: calc(23px * var(--fs-scale));
 }
 .sc-title {

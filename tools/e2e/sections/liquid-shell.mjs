@@ -1201,16 +1201,18 @@ export default async function liquidShell({ cdp, t, ui }) {
     })()`),
     );
     t.check(
-        '快捷记账两币种名称和金额同用收支色，长金额换行且完整落在按钮内',
+        '快捷记账图标与收支色区分，两币种同用收支色，长金额在按钮内换行',
         await cdp.evaluate(`(() => {
         const button = document.querySelector('${accounts} glass-button.shortcut');
         const values = Array.from(button.querySelectorAll('.sc-value'));
         const sameCurrencyColors = Array.from(document.querySelectorAll('${accounts} glass-button.shortcut')).every(shortcut => {
+            const icon = shortcut.querySelector('.sc-icon');
             const total = shortcut.querySelector('.sc-total');
-            if (!total || total.dataset.statTone !== (shortcut.classList.contains('income') ? 'gain' : 'loss')) return false;
+            if (!icon || !total || total.dataset.statTone !== (shortcut.classList.contains('income') ? 'gain' : 'loss')) return false;
             const color = getComputedStyle(total).color;
             const parts = total.querySelectorAll('.sc-currency small, .sc-value');
-            return parts.length === 4 && Array.from(parts).every(part => getComputedStyle(part).color === color);
+            return getComputedStyle(icon).color !== color && parts.length === 4 &&
+                Array.from(parts).every(part => getComputedStyle(part).color === color);
         });
         const original = values.map(value => value.textContent);
         try {
