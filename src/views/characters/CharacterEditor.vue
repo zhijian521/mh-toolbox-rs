@@ -5,6 +5,7 @@ import ModalShell from '../../components/ModalShell.vue';
 import PressButton from '../../components/PressButton.vue';
 import FormActions from '../../components/FormActions.vue';
 import CharacterPaneTabs from './CharacterPaneTabs.vue';
+import CharacterTextField from './CharacterTextField.vue';
 import CharacterCard from './CharacterCard.vue';
 import { hasPetName } from './pets';
 import { PANES, type CharacterData, type ReadonlyCharacter, type PaneKey } from './character';
@@ -16,7 +17,7 @@ import { useOcrDraft } from './ocr/use-ocr-draft';
 import GearEditor from './editor/GearEditor.vue';
 import PetEditor from './editor/PetEditor.vue';
 import ScreenshotUpload from './ocr/ScreenshotUpload.vue';
-import { normalizeCharacter } from './roster';
+import { normalizeCharacter, normalizeGameId } from './roster';
 import { EDITOR_H, EDITOR_W } from './editor-metrics';
 import { focusInput } from './focus-input';
 import { useDraftGuard } from '../../composables/use-draft-guard';
@@ -57,6 +58,7 @@ const petEditor = ref<InstanceType<typeof PetEditor> | null>(null);
 const gearEditor = ref<InstanceType<typeof GearEditor> | null>(null);
 const validationId = useId();
 const editorId = useId();
+const gameIdField = useId();
 const glass = inject(glassLedger, null);
 function panelAttrs(key: PaneKey) {
     if (!glass) return {};
@@ -82,7 +84,11 @@ const intake = computed<ScreenshotIntake>(() => ({
 
 const preview = computed(() => ({ ...draft.value, id: `${draft.value.id}-preview` }));
 const saveIssue = computed(() => {
-    if (!draft.value.name.trim()) return { message: '请填写角色名称', petIndex: -1 };
+    if (!draft.value.name.trim()) return { message: '请填写角色名称', field: '角色名' };
+    const gameId = draft.value.gameId?.trim();
+    if (gameId && !normalizeGameId(gameId)) {
+        return { message: '游戏角色 ID 须为非零的数字编号', field: '游戏 ID' };
+    }
     const petIndex = draft.value.pets.findIndex((pet) => !hasPetName(pet));
     return petIndex < 0 ? null : { message: `第 ${petIndex + 1} 只召唤兽尚未命名`, petIndex };
 });
@@ -108,10 +114,10 @@ const { requestClose } = useDraftGuard(
 async function fillRequired() {
     const issue = saveIssue.value;
     if (!issue) return;
-    pane.value = issue.petIndex < 0 ? 'attrs' : 'pets';
+    if (issue.field !== '游戏 ID') pane.value = issue.field ? 'attrs' : 'pets';
     await nextTick();
-    if (issue.petIndex < 0) await focusInput(content, 'input[aria-label="角色名"]');
-    else await petEditor.value?.focusName(issue.petIndex);
+    if (issue.field) await focusInput(content, `input[aria-label="${issue.field}"]`);
+    else if (issue.petIndex !== undefined) await petEditor.value?.focusName(issue.petIndex);
 }
 
 function applyScreenshot(file: File, panel: CharacterPanelResult, lines: OcrLine[], shot: string) {
@@ -150,9 +156,25 @@ onMounted(() => focusInput(content, 'input[aria-label="角色名"]'));
                     :prefix="glass ? editorId : undefined"
                     label="修改分区"
                 />
-                <span v-if="screenshot?.total" class="ocr-count">
-                    认出 <b class="num">{{ screenshot.hit }}</b> / {{ screenshot.total }}
-                </span>
+                <div class="ocr-meta">
+                    <span v-if="screenshot?.total" class="ocr-count">
+                        认出 <b class="num">{{ screenshot.hit }}</b> / {{ screenshot.total }}
+                    </span>
+                    <label :for="gameIdField">游戏 ID</label>
+                    <CharacterTextField
+                        :id="gameIdField"
+                        :model-value="draft.gameId ?? ''"
+                        layout="game-id-field"
+                        compact
+                        inputmode="numeric"
+                        autocomplete="off"
+                        maxlength="20"
+                        placeholder="选填"
+                        aria-label="游戏 ID"
+                        title="填写游戏窗口标题中的数字 ID，用于自动计时"
+                        @update:model-value="draft.gameId = $event || undefined"
+                    />
+                </div>
             </div>
             <GearEditor
                 v-if="openedPanes.has('gear')"
@@ -219,7 +241,11 @@ onMounted(() => focusInput(content, 'input[aria-label="角色名"]'));
                     <span>{{ saveIssue.message }}</span>
                     <PressButton
                         text="去填写"
-                        label="定位未填写的名称"
+                        :label="
+                            saveIssue.field === '游戏 ID'
+                                ? '定位游戏角色 ID'
+                                : '定位未填写的名称'
+                        "
                         size="sm"
                         :disabled="intake.busy || gearReading || petReading || saving || locked"
                         @click="fillRequired"
@@ -248,6 +274,20 @@ onMounted(() => focusInput(content, 'input[aria-label="角色名"]'));
     align-items: center;
     gap: 10px;
 }
+.ocr-meta {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-inline-start: auto;
+    color: var(--muted);
+    font-size: var(--fs-xs);
+    white-space: nowrap;
+}
+.ocr-meta :deep(.game-id-field) {
+    width: 100px;
+    min-width: 0;
+}
 .ocr-tabs {
     width: max-content;
     max-width: 100%;
@@ -263,6 +303,15 @@ onMounted(() => focusInput(content, 'input[aria-label="角色名"]'));
     width: 100%;
 }
 @container screenshot-editor (max-width: 639px) {
+    .ocr-bar:has(.ocr-tabs[data-size='compact']) {
+        grid-template-columns: minmax(0, 1fr) auto;
+        column-gap: 8px;
+    }
+    .ocr-count {
+        display: none;
+    }
+}
+@container screenshot-editor (max-width: 390px) {
     .ocr-bar:has(.ocr-tabs[data-size='compact']) {
         grid-template-columns: minmax(0, 1fr);
     }

@@ -195,6 +195,36 @@ describe('上线：单独结束一个号', () => {
     });
 });
 
+describe('自动上线计时', () => {
+    it('只按本机登记的会话编号与最后确认时间结算，不影响手动计时', async () => {
+        const desktop = host();
+        const store = await loadStore(desktop);
+        const startAt = Date.now() - 180_000;
+        expect(store.startOnline({ characterIds: ['manual'], startAt }).ok).toBe(true);
+        const ends = new Map<string, number>();
+        const endAt = startAt + 90_000;
+        expect(
+            store.startOnline({ characterIds: ['detected'], startAt }, ([session]) => {
+                ends.set(session.id, endAt);
+                return true;
+            }).ok,
+        ).toBe(true);
+        expect(store.finishDetectedOnline(ends)).toBe(true);
+        const state = store.useOnline();
+        expect(await state.flush()).toBe(true);
+        expect(store.runningSessions().map((row) => row.characterId)).toEqual(['manual']);
+        expect(state.sessions.value.find((row) => row.characterId === 'detected')?.endAt).toBe(endAt);
+    });
+
+    it('本机登记失败时不开始计时，也不写账', async () => {
+        const desktop = host();
+        const store = await loadStore(desktop);
+        expect(store.startOnline({ characterIds: ['detected'] }, () => false).ok).toBe(false);
+        expect(store.runningSessions()).toEqual([]);
+        expect(desktop.onlineSave).not.toHaveBeenCalled();
+    });
+});
+
 describe('上线：时间与冲突校验', () => {
     it('修改结束时间后重算时长与点卡，保留单价快照并写回', async () => {
         const desktop = host();

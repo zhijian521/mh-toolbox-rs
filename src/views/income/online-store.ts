@@ -1,5 +1,5 @@
 /** 上线记录与点卡口径一起读写；计时状态落盘，重启后继续计算。 */
-import { readonly, ref } from 'vue';
+import { readonly, ref, shallowRef } from 'vue';
 import { readLocalData, writeLocalData, parseLocalList } from '../../services/local-data';
 import { loadData } from '../../services/load-data';
 import { onlineLoad, onlineSave } from '../../services/storage';
@@ -22,6 +22,7 @@ const STORAGE_KEY = 'mh-online';
 
 /** 全部上线记录。顺序由 `parseSessions` 排成「新的在上」。 */
 const sessions = ref<OnlineSession[]>([]);
+const lastManualStop = shallowRef<string[]>([]);
 
 /** 点卡口径。改它会影响之后算出来的成本，不改已经写进账号的那几笔。 */
 const settings = ref<OnlineSettings>({ cardPrice: DEFAULT_CARD_PRICE, cardCost: true });
@@ -160,12 +161,15 @@ function overlaps(ids: readonly string[], startAt: number, endAt: number | null,
  * 传入两个号就是同时开始两条。已经在计时的号**不覆盖**，整批拒掉并报出是谁——
  * 静默跳过会让用户以为两个都开了。
  */
-export function startOnline(input: {
-    characterIds: string[];
-    /** 补记时用；不传 = 现在。 */
-    startAt?: number;
-    note?: string;
-}): OnlineWrite {
+export function startOnline(
+    input: {
+        characterIds: string[];
+        /** 补记时用；不传 = 现在。 */
+        startAt?: number;
+        note?: string;
+    },
+    beforeStart?: (sessions: readonly ReadonlyOnlineSession[]) => boolean,
+): OnlineWrite {
     if (!persist.canWrite()) return { ok: false, error: '上线记录读取失败，先修好再来记' };
 
     const ids = Array.from(new Set(input.characterIds.filter(Boolean)));
@@ -196,6 +200,8 @@ export function startOnline(input: {
         note,
         createdAt: Date.now(),
     }));
+    // 自动计时先在本机登记所有权，避免退出后留下一条无法自动收尾的记录。
+    if (beforeStart && !beforeStart(fresh)) return { ok: false, error: '无法保存自动计时状态' };
     sessions.value = [...fresh, ...sessions.value];
     persist();
     return { ok: true, sessions: readonly(sessions.value) };
@@ -263,21 +269,32 @@ export function stopOnline(characterIds?: string[], now: number = Date.now()): O
 
     const hits = (one: OnlineSession) => !wanted || ownersOf(one).some((id) => wanted.has(id));
 
-    const kept: OnlineSession[] = [];
-    for (const session of sessions.value) {
-        /* 已结束的、以及不在这批里的号，原样留着。 */
-        if (session.endAt !== null || !hits(session)) {
-            kept.push(session);
-            continue;
-        }
-        /* 不足一分钟的段丢掉：误点「上线」再误点「结束」会留下一条 0 分钟记录，
-         * 它在列表里显示「—」、在当天统计里什么都不加，却要用户点两次撤回。 */
-        if ((now - session.startAt) / 60_000 < 1) continue;
-        kept.push({ ...session, endAt: now });
-    }
-    sessions.value = kept;
-    persist();
+    lastManualStop.value = running.flatMap(ownersOf);
+    finishOnline((session) => (hits(session) ? now : undefined));
     return { ok: true, sessions: readonly(sessions.value) };
+}
+
+/** 监听只能结算自己记下的那条记录，不能按角色结束其他入口的计时。 */
+export function finishDetectedOnline(endedAt: ReadonlyMap<string, number>): boolean {
+    if (!persist.canWrite()) return false;
+    finishOnline((session) => endedAt.get(session.id));
+    return true;
+}
+
+function finishOnline(endOf: (session: OnlineSession) => number | undefined) {
+    const kept: OnlineSession[] = [];
+    let changed = false;
+    for (const session of sessions.value) {
+        const endAt = session.endAt === null ? endOf(session) : undefined;
+        if (endAt === undefined) kept.push(session);
+        // 沿用手动规则：不足一分钟的计时不生成记录，也不扣点卡。
+        else if (endAt - session.startAt >= 60_000) kept.push({ ...session, endAt });
+        changed ||= endAt !== undefined;
+    }
+    if (changed) {
+        sessions.value = kept;
+        void persist();
+    }
 }
 
 /** 改起止时间、名单与备注；不传结束时间时保留原终点及计时状态。 */
@@ -317,9 +334,10 @@ export function updateOnline(
 /** 删一条。撤回是真删——账本里没有「隐藏」。 */
 export function removeOnline(id: string): boolean {
     if (!persist.canWrite()) return false;
-    const next = sessions.value.filter((one) => one.id !== id);
-    if (next.length === sessions.value.length) return false;
-    sessions.value = next;
+    const target = sessions.value.find((one) => one.id === id);
+    if (!target) return false;
+    if (target.endAt === null) lastManualStop.value = ownersOf(target);
+    sessions.value = sessions.value.filter((one) => one.id !== id);
     persist();
     return true;
 }
@@ -364,6 +382,7 @@ export function useOnline() {
         flush: persist.flush,
         retry: persist,
         sessions: readonly(sessions),
+        lastManualStop: readonly(lastManualStop),
         settings: readonly(settings),
         loaded: readonly(loaded),
         loadError,

@@ -311,6 +311,11 @@ function legacyLines(character: Record<string, unknown>, key: string, index: num
     return rows(character.subs).map(text).filter(Boolean)[index] ?? '';
 }
 
+export function normalizeGameId(raw: unknown): string {
+    const id = text(raw).trim().replace(/^0+/u, '');
+    return /^[0-9]{1,20}$/u.test(id) ? id : '';
+}
+
 /**
  * 一条来路不明的记录 → 合法的 `CharacterData`。**永不抛错**，字段缺什么补什么。
  *
@@ -333,6 +338,7 @@ export function normalizeCharacter(raw: unknown): CharacterData {
         level: normalizeLevel(character.level),
         school: text(character.school),
         server: legacyLines(character, 'server', 0),
+        gameId: normalizeGameId(character.gameId) || undefined,
         guild: legacyLines(character, 'guild', 1).replace(/^帮派\s*[·:：]?\s*/, ''),
         attrGroups: normalizeAttrGroups(character),
         experience: {

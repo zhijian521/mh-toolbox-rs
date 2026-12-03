@@ -33,6 +33,7 @@ export const commands = {
 	 *  裁在半个字上比我们主动截难看。这里按**字符**截而不是字节，中文才不会被切坏。
 	 */
 	notifyAlarm: (title: string, body: string) => __TAURI_INVOKE<null>("notify_alarm", { title, body }),
+	gameOnlineRoles: () => __TAURI_INVOKE<GameOnlineRole[]>("game_online_roles"),
 	fengyaoStatus: () => __TAURI_INVOKE<WatchStatus_Serialize>("fengyao_status"),
 	fengyaoSummary: () => __TAURI_INVOKE<WatchSummary>("fengyao_summary"),
 	fengyaoStart: (config: WatchConfig_Deserialize) => __TAURI_INVOKE<WatchStatus_Serialize>("fengyao_start", { config }),
@@ -154,7 +155,7 @@ export const commands = {
 	 */
 	incomeLoad: () => __TAURI_INVOKE<IncomePayload>("income_load"),
 	/**
-	 *  整份写回收益账与速记单价。
+	 *  在同一事务内同步收益账与速记单价。
 	 * 
 	 *  **两张表同一个事务**：速记一次点击会同时产生「一条记录」与「可能改了单价」，
 	 *  分两次提交时若第二次失败，就会出现「账记上了、价没改」——下一次点同一件物品
@@ -334,6 +335,12 @@ export type ClearSummary = {
 	accounts: number,
 	goals: number,
 	online: number,
+};
+
+export type GameOnlineRole = {
+	region: string,
+	server: string,
+	gameId: string,
 };
 
 /**  导入成功后的回执。 */

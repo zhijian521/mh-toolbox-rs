@@ -10,6 +10,7 @@ import { askConfirm } from './composables/use-confirm';
 import { confirmAutoSyncBeforeLeaving } from './composables/use-auto-sync-leave';
 import { prepareLedgerStartup } from './services/ledger-startup';
 import { startAutoSync } from './services/auto-sync';
+import { needsGameOnlineWatch } from './services/game-online';
 import { confirmDiscardDrafts } from './composables/use-draft-guard';
 import { guardWindowClose, notifyAppReady } from './services/desktop';
 import { loadGameData } from './services/game-data';
@@ -123,6 +124,15 @@ void router.isReady().then(
         await nextTick();
         await afterPaint();
         void notifyAppReady();
+        if (needsGameOnlineWatch()) {
+            void startup
+                .then(async () => {
+                    const { loadLiquidLedger } = await import('./liquid-ledger-data');
+                    await loadLiquidLedger();
+                    await import('./views/income/game-online-watch');
+                })
+                .catch((error) => console.error('启动在线状态监听失败', error));
+        }
     },
     (error: unknown) => console.error('页面加载失败', error),
 );

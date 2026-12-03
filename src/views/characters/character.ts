@@ -224,6 +224,8 @@ export interface CharacterData {
      */
     server: string;
     guild: string;
+    /** 游戏标题里的角色编号，不是账本主键或登录账号。 */
+    gameId?: string;
     /**
      * 属性五组，**顺序即网格顺序**（两行两列，行优先）：
      * 上排 `资源 / 名望`，下排 `战斗 / 加点`，最后是通栏的 `潜能`（用户 2026-11-02 定）。

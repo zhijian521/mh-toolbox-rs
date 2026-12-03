@@ -16,6 +16,16 @@ import { schoolSkillNames } from './schools';
  * 所以断言全在「坏输入进来会怎样」，而不是「好数据能不能过」。
  */
 describe('名册解析', () => {
+    it('保留游戏角色 ID 字符串，不用角色名称推断，旧档仍可不绑定', () => {
+        const [bound, legacy, invalid] = parseCharacters([
+            { name: '大号', gameId: ' 0012345678 ' },
+            { name: '12345678' },
+            { name: '小号', gameId: '123号' },
+        ]);
+        expect(JSON.parse(JSON.stringify(bound)).gameId).toBe('12345678');
+        expect(legacy?.gameId).toBeUndefined();
+        expect(invalid?.gameId).toBeUndefined();
+    });
     it.each([null, '', {}, 42])('非数组存档整份拒绝：%j', (raw) => {
         expect(() => parseCharacters(raw)).toThrow();
     });

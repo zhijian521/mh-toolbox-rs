@@ -233,6 +233,7 @@ function blankCharacter(): CharacterData {
         ...base,
         id: 'demo-empty',
         name: '初入江湖',
+        gameId: '90000001',
         level: 69,
         server: '生日快乐',
         guild: '',

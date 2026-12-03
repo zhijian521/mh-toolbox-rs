@@ -14,9 +14,11 @@ import { notify } from '../../composables/use-notify';
 import { useMinuteNow } from '../../composables/use-minute-now';
 import { usePersistedSubmit } from '../../composables/use-persisted-submit';
 import { useToday } from '../../composables/use-today';
+import { hasDesktop } from '../../services/desktop';
 import { ledgerMoneyText, toWan } from '../../services/format';
 import { characterName, loadRoster, useRoster } from '../characters/roster';
 import CardPriceDialog from './CardPriceDialog.vue';
+import { useGameOnlineWatch } from './game-online-watch';
 import { clockText, ownersOf, sessionMinutes, type ReadonlyOnlineSession } from './online';
 import { onlineSummaryItems } from './online-summary';
 import { useOnline } from './online-store';
@@ -24,6 +26,14 @@ import { useOnline } from './online-store';
 defineProps<{ reloadRoster?: () => Promise<void> }>();
 const emit = defineEmits<{ backfill: []; records: [] }>();
 const glass = inject(glassLedger, null);
+const desktop = hasDesktop();
+const {
+    enabled: watchingGame,
+    setEnabled: watchGame,
+    onlineIds,
+    status,
+    isAutomatic,
+} = useGameOnlineWatch();
 
 const {
     sessions,
@@ -73,6 +83,7 @@ const roles = computed(() =>
     roster.value.map((one) => ({
         id: one.id,
         name: one.name || '未命名',
+        detected: watchingGame.value && onlineIds.value.has(one.id),
         session: activeByRole.value.get(one.id),
     })),
 );
@@ -265,6 +276,26 @@ function roleButtonAttrs(active: boolean, label: string) {
                         :load="reloadRoster ?? loadRoster"
                         :blocked="changing || rosterPending > 0 || !!rosterWriteError"
                     />
+                    <div v-if="desktop" class="game-watch">
+                        <span>自动上线计时</span>
+                        <GlassSmallSwitch
+                            v-if="glass"
+                            :checked="watchingGame"
+                            :disabled="!watchingGame && !!rosterError"
+                            aria-label="自动监听在线并计时"
+                            @update:checked="watchGame"
+                        />
+                        <CostSwitch
+                            v-else
+                            :model-value="watchingGame"
+                            off-label="关闭"
+                            on-label="开启"
+                            label="自动监听在线并计时"
+                            :disabled="!watchingGame && !!rosterError"
+                            @update:model-value="watchGame"
+                        />
+                        <span class="muted" role="status">{{ status }}</span>
+                    </div>
                     <div v-if="roles.length" class="role-list" aria-label="全部角色">
                         <div
                             v-for="one in roles"
@@ -294,6 +325,15 @@ function roleButtonAttrs(active: boolean, label: string) {
                                 />
                                 <span class="role-copy">
                                     <span class="name" :title="one.name">{{ one.name }}</span>
+                                    <span
+                                        v-if="one.session && isAutomatic(one.session.id)"
+                                        class="role-state detected"
+                                    >
+                                        自动
+                                    </span>
+                                    <span v-else-if="one.detected" class="role-state detected">
+                                        检测在线
+                                    </span>
                                     <span v-if="one.session" class="role-state">
                                         {{ clockText(sessionMinutes(one.session, now)) }}
                                     </span>
@@ -452,6 +492,18 @@ button.price-tag:hover:not(:disabled) {
 }
 .online-roster {
     min-width: 0;
+}
+.game-watch {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    margin-bottom: 8px;
+    color: var(--ink-2);
+    font-size: var(--fs-xs);
+}
+.role-state.detected {
+    color: var(--positive);
 }
 .role-state,
 .idle {

@@ -1,6 +1,7 @@
 use serde::Serialize;
 
 mod fengyao;
+mod game_windows;
 mod speech;
 #[cfg(windows)]
 mod window_capture;
@@ -319,6 +320,7 @@ fn command_table() -> tauri_specta::Builder<tauri::Wry> {
             app_info,
             open_external,
             notify_alarm,
+            game_windows::game_online_roles,
             fengyao::fengyao_status,
             fengyao::fengyao_summary,
             fengyao::fengyao_start,
@@ -371,6 +373,7 @@ fn command_table() -> tauri_specta::Builder<tauri::Wry> {
             app_info,
             open_external,
             notify_alarm,
+            game_windows::game_online_roles,
             fengyao::fengyao_status,
             fengyao::fengyao_summary,
             fengyao::fengyao_start,

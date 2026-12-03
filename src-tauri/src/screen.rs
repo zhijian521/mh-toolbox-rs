@@ -133,7 +133,7 @@ impl Frame {
     }
 }
 
-fn title_of(hwnd: HWND) -> String {
+pub(crate) fn title_of(hwnd: HWND) -> String {
     // SAFETY: 两个函数都只读窗口属性；缓冲区长度按 `GetWindowTextLengthW` 的返回值申请，
     // 并且多留一个位置放结尾的 0。
     unsafe {

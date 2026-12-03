@@ -12,6 +12,7 @@ import { confirmAutoSyncBeforeLeaving } from './composables/use-auto-sync-leave'
 import { confirmDiscardDrafts } from './composables/use-draft-guard';
 import { guardWindowClose, notifyAppReady } from './services/desktop';
 import { startAutoSync } from './services/auto-sync';
+import { needsGameOnlineWatch } from './services/game-online';
 import { flushPendingWrites } from './services/persist';
 import { router } from './router';
 import type { StartupNotice } from './services/legacy-startup';
@@ -69,6 +70,11 @@ void startup.then(async (data) => {
         await afterPaint();
         void notifyAppReady();
         startAutoSync();
+        if (needsGameOnlineWatch()) {
+            void import('./views/income/game-online-watch').catch((error) => {
+                console.error('启动在线状态监听失败', error);
+            });
+        }
         if (startupNotice) {
             void askConfirm({ ...startupNotice, confirmText: '知道了', cancelText: '' });
         }
