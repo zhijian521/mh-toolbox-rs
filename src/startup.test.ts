@@ -125,6 +125,15 @@ describe('启动数据边界', () => {
         }
     });
 
+    it('启动拉取成功后把本机替换和备份信息交给界面展示', async () => {
+        const note = '启动时已自动拉取云端版本 3，替换前已备份到 before-sync.json。';
+        mocks.restoreCloud.mockResolvedValue(note);
+        await expect(initializeData()).resolves.toEqual({
+            title: '已从云端更新本机账本',
+            note,
+        });
+    });
+
     it('首次导入完成后才加载领域并启动对账，回传进入页面后的提示', async () => {
         const notice = { title: '已导入旧版本数据，可以直接使用', note: '旧版原件已保留。' };
         let release = () => {};

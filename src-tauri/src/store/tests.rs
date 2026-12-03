@@ -899,10 +899,39 @@ fn replace_all_reports_written_counts() {
     assert!(!online_back.settings.card_cost, "开关也要跟着进来");
 }
 
-/// 收益与单价整份写回：两份一起进、一起出，读回来按日期倒排。
+#[test]
+fn account_save_keeps_untouched_rows_and_rolls_back_removals_on_failure() {
+    let dir = TempDir::new(1621);
+    let mut conn = open_at(dir.base()).unwrap();
+    let first: AccountEntry = serde_json::from_value(serde_json::json!({
+        "id": "first", "date": "2026-11-17", "characterId": "", "kind": "expense",
+        "currency": "rmb", "category": "召唤兽交易", "channel": "游戏内",
+        "amount": 100, "note": "", "createdAt": 1
+    }))
+    .unwrap();
+    let mut second = first.clone();
+    second.id = "second".into();
+    save_accounts(&mut conn, &[first.clone(), second.clone()]).unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER keep_first BEFORE UPDATE ON account_entries WHEN OLD.id = 'first'
+         BEGIN SELECT RAISE(ABORT, '第一条未变更'); END;",
+    )
+    .unwrap();
+    second.amount = 150.0;
+    save_accounts(&mut conn, &[first.clone(), second]).unwrap();
+    assert_eq!(load_accounts(&conn).unwrap().len(), 2);
+    let mut changed_first = first.clone();
+    changed_first.amount = 200.0;
+    assert!(save_accounts(&mut conn, &[changed_first]).is_err());
+    assert_eq!(load_accounts(&conn).unwrap().len(), 2);
+    save_accounts(&mut conn, &[first]).unwrap();
+    assert_eq!(load_accounts(&conn).unwrap()[0].id, "first");
+}
+
+/// 收益与单价共用事务，读回来按日期倒排。
 ///
 /// 这条盯的是**整份语义**：速记的每次点击都是「拿内存里那份改一改再整份写回」，
-/// 若哪天改成增量却漏了「先清」，删掉的记录会悄悄留在库里，而界面永远看不到它。
+/// 增量落盘后，内存里已经删除的记录也必须从库里消失。
 #[test]
 fn income_round_trip_keeps_entries_and_prices() {
     let dir = TempDir::new(19);
@@ -933,6 +962,9 @@ fn income_round_trip_keeps_entries_and_prices() {
     assert_eq!(back.entries.len(), 2);
     assert_eq!(back.entries[0].id, "e2", "按日期倒排：今天那条在前");
     assert_eq!(back.prices[0].item_id, 9, "单价按 item_id 升序");
+    let before = conn.total_changes();
+    save_income(&mut conn, &back).unwrap();
+    assert_eq!(conn.total_changes(), before, "原样保存不重复写入收益与单价");
 
     save_income(
         &mut conn,
@@ -1005,6 +1037,9 @@ fn online_round_trip_keeps_sessions_and_settings() {
     assert!(!back.sessions[1].card_cost, "逐段快照与全局口径独立保存");
     assert_eq!(back.settings.card_price, 16_500.0);
     assert!(back.settings.card_cost);
+    let before = conn.total_changes();
+    save_online(&mut conn, &back).unwrap();
+    assert_eq!(conn.total_changes(), before, "NULL 结束时间和点卡口径保持原样");
 
     /* 整份写回：旧的两条不该留着，口径也要被盖掉。 */
     save_online(&mut conn, &no_online()).expect("写空");

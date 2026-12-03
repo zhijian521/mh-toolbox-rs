@@ -1,12 +1,18 @@
-import { computed, ref, watchEffect, type Ref } from 'vue';
+import { computed, ref, watch, watchEffect, type Ref } from 'vue';
 
-/** 先挂载首屏卡片，其余分帧补齐。找回滚动位置或筛选结果时可直接展示完整列表。 */
+/** 先挂载首批卡片，其余分帧补齐。快捷直达时可以一次挂载完整列表。 */
 export function useProgressiveList<T>(
     items: Readonly<Ref<readonly T[]>>,
     batchSize: number,
     showAll: () => boolean,
+    options?: { initialCount?: number; resetKey: () => string },
 ) {
-    const limit = ref(batchSize);
+    const limit = ref(Math.max(batchSize, options?.initialCount ?? 0));
+    if (options) {
+        watch(options.resetKey, () => {
+            limit.value = batchSize;
+        });
+    }
     watchEffect(
         (onCleanup) => {
             if (showAll()) {

@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
     syncAutomatically: vi.fn(),
     prepareLedgerSnapshot: vi.fn(),
 }));
-const revision = ref(0);
+let revision = ref(0);
 
 vi.mock('./desktop', () => ({ hasDesktop: () => true }));
 vi.mock('./local-data', () => ({
@@ -31,7 +31,7 @@ describe('自动同步调度', () => {
         vi.resetModules();
         vi.resetAllMocks();
         vi.useFakeTimers();
-        revision.value = 0;
+        revision = ref(0);
         mocks.readPreference.mockReturnValue(null);
         mocks.writePreference.mockReturnValue(true);
         mocks.prepareLedgerSnapshot.mockResolvedValue(true);
@@ -53,6 +53,36 @@ describe('自动同步调度', () => {
         expect(mocks.syncAutomatically).not.toHaveBeenCalled();
         await restoreCloudAtStartup();
         expect(mocks.syncAutomatically).toHaveBeenCalledExactlyOnceWith('tester', true);
+    });
+
+    it('启动拉取后回传备份位置，有新写入才再次请求服务器', async () => {
+        mocks.readPreference.mockReturnValue('tester');
+        mocks.syncConnection.mockResolvedValue({ connection: { username: 'tester' } });
+        mocks.syncAutomatically.mockResolvedValueOnce({
+            status: 'downloaded',
+            receipt: {
+                version: { number: 3 },
+                result: { backupPath: 'before-sync.json', truncated: 2, truncatedItems: 1 },
+                warning: null,
+            },
+        });
+        const { clearAutoSync, pauseAutoSync, restoreCloudAtStartup, startAutoSync } =
+            await import('./auto-sync');
+
+        const notice = await restoreCloudAtStartup();
+        expect(notice).toContain('before-sync.json');
+        expect(notice).toContain('2 条物价记录');
+        startAutoSync();
+        await vi.advanceTimersByTimeAsync(5_000);
+        pauseAutoSync()();
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(mocks.syncAutomatically).toHaveBeenCalledExactlyOnceWith('tester', true);
+        expect(mocks.prepareLedgerSnapshot).not.toHaveBeenCalled();
+
+        revision.value += 1;
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(mocks.syncAutomatically).toHaveBeenLastCalledWith('tester', false);
+        clearAutoSync();
     });
 
     it('默认关闭，弹窗关闭后等账本落盘再上传，并重试失败的同步', async () => {
@@ -120,5 +150,63 @@ describe('自动同步调度', () => {
         await expect(leaving).resolves.toBe(false);
         expect(hasPendingAutoSync()).toBe(true);
         setAutoSync(null);
+    });
+
+    it.each(['conflict', 'unlinked', 'sessionExpired', 'paused', 'blocked'])(
+        '状态 %s 只提示，后续保存和退出都不会重试',
+        async (status) => {
+            mocks.syncAutomatically.mockResolvedValueOnce({ status, warning: null });
+            const sync = await import('./auto-sync');
+            sync.startAutoSync();
+            sync.setAutoSync('tester');
+            await vi.advanceTimersByTimeAsync(5_000);
+            revision.value += 1;
+            await vi.advanceTimersByTimeAsync(60_000);
+            expect(await sync.finishAutoSync()).toBe(false);
+            expect(mocks.syncAutomatically).toHaveBeenCalledTimes(1);
+            expect(sync.autoSyncMessage.value).toBeTruthy();
+        },
+    );
+
+    it('原账号重新登录后恢复调度，无需重写自动同步设置', async () => {
+        mocks.readPreference.mockReturnValue('tester');
+        mocks.syncAutomatically.mockResolvedValueOnce({ status: 'sessionExpired', warning: null });
+        const sync = await import('./auto-sync');
+        sync.startAutoSync();
+        await vi.advanceTimersByTimeAsync(5_000);
+
+        sync.resumeAutoSyncAfterLogin('another');
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(mocks.syncAutomatically).toHaveBeenCalledTimes(1);
+        sync.resumeAutoSyncAfterLogin('tester');
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(mocks.syncAutomatically).toHaveBeenCalledTimes(2);
+        expect(mocks.writePreference).not.toHaveBeenCalled();
+    });
+
+    it('计时中等下一次保存再尝试自动同步', async () => {
+        mocks.syncAutomatically.mockResolvedValueOnce({ status: 'active', warning: null });
+        const sync = await import('./auto-sync');
+        sync.startAutoSync();
+        sync.setAutoSync('tester');
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(await sync.finishAutoSync()).toBe(true);
+        expect(mocks.syncAutomatically).toHaveBeenCalledTimes(1);
+        revision.value += 1;
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(mocks.syncAutomatically).toHaveBeenCalledTimes(2);
+    });
+
+    it('手动上传完成时保留网络请求期间落盘的改动', async () => {
+        const sync = await import('./auto-sync');
+        sync.startAutoSync();
+        sync.setAutoSync('tester');
+        const resume = sync.pauseAutoSync();
+        const sentRevision = revision.value;
+        revision.value += 1;
+        sync.markManualSyncComplete(null, sentRevision);
+        resume();
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(mocks.syncAutomatically).toHaveBeenCalledTimes(1);
     });
 });

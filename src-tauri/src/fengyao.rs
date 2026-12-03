@@ -418,10 +418,11 @@ fn compact(text: &str) -> String {
 }
 
 #[cfg(windows)]
-fn message_rows(mut lines: Vec<crate::ocr::TextLine>) -> Vec<String> {
-    lines.sort_by_key(|line| line.y + line.height / 2);
-    let mut rows: Vec<Vec<crate::ocr::TextLine>> = Vec::new();
-    for line in lines {
+fn message_rows(lines: &[crate::ocr::TextLine]) -> Vec<String> {
+    let mut ordered: Vec<_> = lines.iter().collect();
+    ordered.sort_by_key(|line| line.y + line.height / 2);
+    let mut rows: Vec<Vec<&crate::ocr::TextLine>> = Vec::new();
+    for line in ordered {
         let same_row = rows.last().is_some_and(|row| {
             let first = &row[0];
             let distance = (first.y + first.height / 2 - line.y - line.height / 2).abs();
@@ -644,6 +645,9 @@ fn watch(app: tauri::AppHandle, config: WatchConfig, generation: u64) {
     let mut capture = None;
     let mut chat_ocr = None;
     let mut previous = None;
+    let mut window_title = String::new();
+    #[cfg(debug_assertions)]
+    let trace_ocr = std::env::var_os("MH_OCR_TRACE").is_some();
     loop {
         if !runtime()
             .lock()
@@ -654,6 +658,8 @@ fn watch(app: tauri::AppHandle, config: WatchConfig, generation: u64) {
         let mut arrived = None;
         let mut ocr_start = None;
         let mut ocr_duration = Duration::ZERO;
+        #[cfg(debug_assertions)]
+        let mut reads = (0, 0);
         let read = (|| -> Result<Option<ChatFrame>, String> {
             if capture.is_none() {
                 capture = Some(crate::window_capture::WindowCapture::open(config.hwnd)?);
@@ -682,6 +688,14 @@ fn watch(app: tauri::AppHandle, config: WatchConfig, generation: u64) {
                 pixels
             };
             recognize_chat_frame(previous.as_ref(), pixels, r.width, r.height, |buf, w, h| {
+                #[cfg(debug_assertions)]
+                if trace_ocr {
+                    if h == r.height {
+                        reads.1 += 1;
+                    } else {
+                        reads.0 += 1;
+                    }
+                }
                 let started = Instant::now();
                 ocr_start.get_or_insert(started);
                 let engine = chat_ocr.get_or_insert_with(|| {
@@ -692,7 +706,29 @@ fn watch(app: tauri::AppHandle, config: WatchConfig, generation: u64) {
                 lines
             })
         })()
-        .map(|frame| frame.map(|frame| (message_rows(frame.lines.clone()), frame)));
+        .map(|frame| frame.map(|frame| (message_rows(&frame.lines), frame)));
+        #[cfg(debug_assertions)]
+        if trace_ocr && reads != (0, 0) {
+            let path = match (previous.is_some(), reads.1 > 0) {
+                (_, false) => "变化条带",
+                (false, true) => "整窗首帧",
+                (true, true) => "整窗回退",
+            };
+            eprintln!(
+                "[提醒 OCR] {path}，条带 {} 次，整窗 {} 次，共 {} ms，成功：{}",
+                reads.0,
+                reads.1,
+                ocr_duration.as_millis(),
+                read.is_ok()
+            );
+        }
+        if window_title.is_empty() && matches!(&read, Ok(Some(_))) {
+            window_title = crate::screen::list_windows()
+                .into_iter()
+                .find(|window| window.hwnd == config.hwnd)
+                .map(|window| window.title)
+                .unwrap_or_default();
+        }
         let Ok(mut state) = runtime().lock() else {
             return;
         };
@@ -702,6 +738,7 @@ fn watch(app: tauri::AppHandle, config: WatchConfig, generation: u64) {
         // 静态游戏也可能持续呈帧。只在连续相同画面后限频，刷屏时立即读最新帧。
         let unchanged = arrived.is_some() && matches!(&read, Ok(None));
         let failed = read.is_err();
+        let mut notifications = Vec::new();
         match read {
             Ok(result) => {
                 state.status.error.clear();
@@ -735,11 +772,7 @@ fn watch(app: tauri::AppHandle, config: WatchConfig, generation: u64) {
                     let mut playback = None;
                     state.status.baseline_ready = true;
                     if state.status.title.is_empty() {
-                        state.status.title = crate::screen::list_windows()
-                            .into_iter()
-                            .find(|w| w.hwnd == config.hwnd)
-                            .map(|w| w.title)
-                            .unwrap_or_default();
+                        state.status.title.clone_from(&window_title);
                     }
                     if state
                         .status
@@ -772,11 +805,7 @@ fn watch(app: tauri::AppHandle, config: WatchConfig, generation: u64) {
                             Some(coordinates) => format!("刷新坐标（{coordinates}）"),
                             None => "已读到刷新公告，请到游戏内确认".into(),
                         };
-                        if let Err(error) = crate::notify_alarm(app.clone(), title, body) {
-                            state.status.notification_error = format!("系统通知发送失败：{error}");
-                        } else {
-                            state.status.notification_error.clear();
-                        }
+                        notifications.push((title, body));
                         state.status.alerts.insert(0, alert);
                     }
                     state.status.alerts.truncate(30);
@@ -792,6 +821,25 @@ fn watch(app: tauri::AppHandle, config: WatchConfig, generation: u64) {
             }
         }
         drop(state);
+        for (title, body) in notifications {
+            if !runtime()
+                .lock()
+                .is_ok_and(|state| state.generation == generation && state.status.running)
+            {
+                return;
+            }
+            let result = crate::notify_alarm(app.clone(), title, body);
+            let Ok(mut state) = runtime().lock() else {
+                return;
+            };
+            if state.generation != generation || !state.status.running {
+                return;
+            }
+            state.status.notification_error = result
+                .err()
+                .map(|error| format!("系统通知发送失败：{error}"))
+                .unwrap_or_default();
+        }
         if failed {
             std::thread::sleep(Duration::from_millis(900));
         } else if unchanged {
@@ -940,12 +988,12 @@ mod tests {
             height: 16,
             score: 0.99,
         };
-        let rows = message_rows(vec![
+        let rows = message_rows(&[
             line("少侠甲挖塌妖怪的房子，妖怪正在碗子山寻衅闹事", 42, 20, 550),
             line("系统", 2, 22, 30),
         ]);
         assert_eq!(candidates(&rows, &config().reminders[0]).len(), 1);
-        let rows = message_rows(vec![line(
+        let rows = message_rows(&[line(
             "系统少侠乙挖塌了妖怪的房子，妖怪正在碗子山寻衅闹事",
             2,
             20,
@@ -957,9 +1005,9 @@ mod tests {
             kind: ReminderKind::Yecha,
             scenes: vec![],
         };
-        let rows = message_rows(vec![line(sample, 2, 20, 650)]);
+        let rows = message_rows(&[line(sample, 2, 20, 650)]);
         assert_eq!(candidates(&rows, &filter)[0].scene, "花果山");
-        let rows = message_rows(vec![line("[世界]", 2, 20, 30), line(sample, 45, 20, 650)]);
+        let rows = message_rows(&[line("[世界]", 2, 20, 30), line(sample, 45, 20, 650)]);
         assert!(candidates(&rows, &filter).is_empty());
     }
 
@@ -995,7 +1043,7 @@ mod tests {
         .unwrap()
         .unwrap();
         assert!(frame.lines.iter().any(|line| line.y == 100));
-        let messages = message_rows(frame.lines);
+        let messages = message_rows(&frame.lines);
         assert_eq!(
             candidates(&messages, &config().reminders[0])[0].scene,
             "碗子山"
@@ -1099,11 +1147,11 @@ mod tests {
             let calls = calls.into_inner();
             if clipped_reads == 2 {
                 assert_eq!(calls, [49, 49, 97, 400]);
-                assert_eq!(message_rows(frame.lines), ["整帧结果"]);
+                assert_eq!(message_rows(&frame.lines), ["整帧结果"]);
             } else {
                 assert_eq!(calls, [49, 49, 97][..2 + clipped_reads]);
                 assert_eq!(
-                    message_rows(frame.lines),
+                    message_rows(&frame.lines),
                     ["上方更新", "保留的文字", "下方更新"]
                 );
             }

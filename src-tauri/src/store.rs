@@ -18,7 +18,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use accounts::{insert_account_entry, load_accounts, save_accounts};
+use accounts::{insert_account_entry, load_accounts, save_accounts, write_account_entries};
 use income::{insert_income_entry, insert_quick_price, load_income, save_income};
 use online::{insert_online_session, load_online, save_online};
 use prices::{insert_item, load_items, save_items};
@@ -288,6 +288,27 @@ pub(crate) fn open_at(base: &Path) -> Result<Connection, String> {
 /// 不能再走三次 `*_save` 命令各自开一次库。
 pub(crate) fn open(app: &AppHandle) -> Result<Connection, String> {
     open_at(&base_dir(app)?)
+}
+
+pub(crate) fn has_online_timer(conn: &Connection) -> Result<bool, String> {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM online_sessions WHERE end_at IS NULL)",
+        [],
+        |row| row.get(0),
+    )
+    .map_err(|error| format!("读取上线计时状态失败：{error}"))
+}
+
+/// 从完整领域状态中删除缺席的行，保留其余记录的行标识和索引。
+fn delete_missing_rows<T: Serialize>(
+    conn: &Connection,
+    sql: &str,
+    ids: impl Iterator<Item = T>,
+) -> Result<(), String> {
+    let keys = serde_json::to_string(&ids.collect::<Vec<_>>()).map_err(|error| error.to_string())?;
+    conn.execute(sql, [keys])
+        .map_err(|error| format!("删除已移除的账本记录失败：{error}"))?;
+    Ok(())
 }
 
 /// 同一读事务内取完整账本，避免不同表来自不同保存时刻。
@@ -1176,7 +1197,7 @@ pub fn income_load(app: AppHandle) -> Result<IncomePayload, String> {
     load_income(&conn)
 }
 
-/// 整份写回收益账与速记单价。
+/// 在同一事务内同步收益账与速记单价。
 ///
 /// **两张表同一个事务**：速记一次点击会同时产生「一条记录」与「可能改了单价」，
 /// 分两次提交时若第二次失败，就会出现「账记上了、价没改」——下一次点同一件物品
@@ -1232,11 +1253,7 @@ fn save_account_trade(
         .map_err(|error| format!("开事务失败：{error}"))?;
     character_assets::detach_sales(&tx, entries, items)?;
     character_assets::check_worn(&tx, items)?;
-    tx.execute("DELETE FROM account_entries", [])
-        .map_err(|error| format!("清空账号账本失败：{error}"))?;
-    for entry in entries {
-        insert_account_entry(&tx, entry)?;
-    }
+    write_account_entries(&tx, entries)?;
     tx.execute("DELETE FROM warehouse_items", [])
         .map_err(|error| format!("清空仓库失败：{error}"))?;
     for (index, item) in items.iter().enumerate() {

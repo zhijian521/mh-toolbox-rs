@@ -5,7 +5,7 @@ const state = reactive({
     keyword: '',
     category: '',
     sub: '',
-    scroll: { top: 0 },
+    scroll: { top: 0, restoreCount: 0 },
 });
 
 export function usePriceViewState() {

@@ -411,9 +411,7 @@ export function writeSnapshot(
         account.id,
         version - limits.versions,
     );
-    const { bytes } = db
-        .prepare('SELECT coalesce(sum(length(payload)), 0) AS bytes FROM snapshots')
-        .get();
+    const { bytes } = db.prepare('SELECT bytes FROM snapshot_usage WHERE id = 1').get();
     requireCondition(bytes + snapshot.payload.length <= limits.quota, 507, '服务器账本容量已满');
     const created = nowSeconds();
     db.prepare('INSERT INTO snapshots VALUES (?, ?, ?, ?, ?, ?)').run(

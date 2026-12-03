@@ -4,7 +4,7 @@ mod session;
 
 use std::io::{Read, Write};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use flate2::{bufread::GzDecoder, write::GzEncoder, Compression};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -23,6 +23,11 @@ const MAX_RESPONSE: u64 = 256 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(45);
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(4);
 const QUICK_TIMEOUT: Duration = Duration::from_secs(2);
+const SYNC_TIMEOUT: &str = "等待同步服务器超时，可稍后重试";
+const NETWORK_ERROR: &str = "无法连接同步服务器，请检查网络、地址和证书";
+const SERVER_BUSY: &str = "服务器正忙，请稍后重试";
+const SERVER_ERROR: &str = "同步服务器暂不可用，请检查服务配置";
+const SESSION_EXPIRED: &str = "在线同步登录已失效";
 const DEVICE_LIMIT: &str = "DEVICE_LIMIT";
 const LOCAL_CHANGED: &str = "本机账本已变化，请刷新对比后再操作";
 const CLOUD_CHANGED: &str = "云端版本已变化，请刷新对比后再操作";
@@ -164,8 +169,15 @@ impl Snapshot {
         let tx = conn
             .unchecked_transaction()
             .map_err(|error| error.to_string())?;
-        let mut file = store::read_backup(&tx)?;
         let replacement = store::local_replacement(&tx)?;
+        Self::read_transaction(tx, replacement)
+    }
+
+    fn read_transaction(
+        tx: rusqlite::Transaction<'_>,
+        replacement: Option<String>,
+    ) -> Result<(BackupFile, Self), String> {
+        let mut file = store::read_backup(&tx)?;
         tx.commit().map_err(|error| error.to_string())?;
         let snapshot = Self::new(&mut file, replacement)?;
         Ok((file, snapshot))
@@ -176,11 +188,7 @@ impl Snapshot {
     }
 
     fn automatic_paused(&self, current: &Session) -> bool {
-        self.replacement.as_ref()
-            != current
-                .baseline
-                .as_ref()
-                .and_then(|base| base.replacement.as_ref())
+        replacement_differs(&self.replacement, current)
     }
 
     fn check(&self, expected: &str) -> Result<(), String> {
@@ -235,15 +243,16 @@ fn valid_token(value: &str) -> bool {
 struct Api {
     agent: ureq::Agent,
     server: String,
+    deadline: Option<Instant>,
 }
 
 impl Api {
-    fn new(server: &str, timeout: Duration) -> Self {
+    fn new(server: &str, deadline: Option<Instant>) -> Self {
         let config = ureq::Agent::config_builder()
             .https_only(true)
             .max_redirects(0)
             .http_status_as_error(false)
-            .timeout_global(Some(timeout))
+            .timeout_global(Some(REQUEST_TIMEOUT))
             .tls_config(
                 TlsConfig::builder()
                     .provider(TlsProvider::NativeTls)
@@ -254,6 +263,7 @@ impl Api {
         Self {
             agent: config.into(),
             server: server.to_string(),
+            deadline,
         }
     }
 
@@ -283,16 +293,28 @@ impl Api {
             };
             request = request.header("Content-Type", mime);
         }
-        let request = request.body(body).map_err(|_| "同步请求格式无效")?;
-        let mut response = self
-            .agent
-            .run(request)
-            .map_err(|_| "无法连接同步服务器，请检查网络、地址和证书")?;
+        let mut request = request.body(body).map_err(|_| "同步请求格式无效")?;
+        if let Some(deadline) = self.deadline {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(SYNC_TIMEOUT.into());
+            }
+            request = self
+                .agent
+                .configure_request(request)
+                .timeout_global(Some(remaining))
+                .build();
+        }
+        let mut response = self.agent.run(request).map_err(|error| match error {
+            ureq::Error::Timeout(_) => SYNC_TIMEOUT,
+            _ => NETWORK_ERROR,
+        })?;
         let status = response.status();
         if !status.is_success() {
             // 错误文本来自协议状态，避免反向代理或错误页回显地址、凭据或原始内容。
             return Err(match status.as_u16() {
                 400 => "请求或账本格式不受支持；注册时请检查用户名、密码和邀请码",
+                401 if token.is_some() => SESSION_EXPIRED,
                 401 => "用户名或密码错误，或设备登录已失效",
                 403 => "此操作需要管理员权限",
                 404 => "该版本已清理，或服务器缺少同步接口",
@@ -300,9 +322,9 @@ impl Api {
                 409 if path == "/v1/login" => DEVICE_LIMIT,
                 409 => "用户名已使用，或服务器的账号、邀请码、设备名额已满",
                 413 => "请求或账本超过服务器大小上限",
-                429 => "服务器正忙，请稍后重试",
+                429 => SERVER_BUSY,
                 507 => "服务器账本容量已满",
-                _ => "同步服务器暂不可用，请检查服务配置",
+                _ => SERVER_ERROR,
             }
             .into());
         }
@@ -311,7 +333,14 @@ impl Api {
             .with_config()
             .limit(limit)
             .read_to_vec()
-            .map_err(|_| "同步响应过大或未完整接收".into())
+            .map_err(|error| {
+                match error {
+                    ureq::Error::Timeout(_) => SYNC_TIMEOUT,
+                    ureq::Error::BodyExceedsLimit(_) => "同步响应超过大小上限",
+                    _ => NETWORK_ERROR,
+                }
+                .into()
+            })
     }
 
     fn json<T: DeserializeOwned>(
@@ -385,7 +414,7 @@ fn login(
     if session_at(&server)?.is_some() {
         return Err("请先退出当前同步账号".into());
     }
-    let api = Api::new(&server, REQUEST_TIMEOUT);
+    let api = Api::new(&server, None);
     let path = match (invite.is_some(), replace_old_devices) {
         (true, false) => "/v1/register",
         (false, true) => "/v1/login/replace-old-devices",
@@ -523,6 +552,14 @@ fn auto_action(relation: &'static str, active: bool, startup: bool) -> AutoActio
     }
 }
 
+fn replacement_differs(local: &Option<String>, session: &Session) -> bool {
+    local.as_ref()
+        != session
+            .baseline
+            .as_ref()
+            .and_then(|base| base.replacement.as_ref())
+}
+
 fn automatic(
     app: &AppHandle,
     api: &Api,
@@ -533,10 +570,18 @@ fn automatic(
     if current.username != username {
         return Err("同步账号已切换，请重新确认自动同步设置".into());
     }
-    let (file, snapshot) = Snapshot::read(app)?;
-    if snapshot.automatic_paused(current) {
+    let conn = store::open(app)?;
+    let tx = conn
+        .unchecked_transaction()
+        .map_err(|error| error.to_string())?;
+    let replacement = store::local_replacement(&tx)?;
+    if replacement_differs(&replacement, current) {
         return Ok(json!({"status": "paused", "warning": null}));
     }
+    if store::has_online_timer(&tx)? {
+        return Ok(json!({"status": "active", "warning": null}));
+    }
+    let (file, snapshot) = Snapshot::read_transaction(tx, replacement)?;
     let state = api.state(current)?;
     let relation = relation(current, &state, &snapshot);
     match auto_action(relation, snapshot.active, startup) {
@@ -602,16 +647,20 @@ fn sync(app: &AppHandle, operation: Operation) -> Result<Value, String> {
             replace_old_devices,
         );
     }
-    let mut current = session_at(&server)?.ok_or("请先登录在线同步")?;
-    // 启动时云端不可达应尽快回到本地账本，自动上传使用正常传输超时。
-    let timeout = if matches!(operation, Operation::Automatic { startup: true, .. }) {
-        STARTUP_TIMEOUT
-    } else if matches!(operation, Operation::Automatic { quick: true, .. }) {
-        QUICK_TIMEOUT
-    } else {
-        REQUEST_TIMEOUT
+    let mut current = match session_at(&server)? {
+        Some(current) => current,
+        None if matches!(operation, Operation::Automatic { .. }) => {
+            return Ok(json!({"status": "sessionExpired", "warning": null}));
+        }
+        None => return Err("请先登录在线同步".into()),
     };
-    let api = Api::new(&server, timeout);
+    // 启动拉取与离开前的快速上传共用整次操作的网络时间预算。
+    let deadline = match &operation {
+        Operation::Automatic { startup: true, .. } => Some(Instant::now() + STARTUP_TIMEOUT),
+        Operation::Automatic { quick: true, .. } => Some(Instant::now() + QUICK_TIMEOUT),
+        _ => None,
+    };
+    let api = Api::new(&server, deadline);
     let token = Some(current.token.as_str());
     match operation {
         Operation::State => {
@@ -625,7 +674,16 @@ fn sync(app: &AppHandle, operation: Operation) -> Result<Value, String> {
         }
         Operation::Automatic {
             username, startup, ..
-        } => automatic(app, &api, &mut current, &username, startup),
+        } => match automatic(app, &api, &mut current, &username, startup) {
+            Err(error) => match error.as_str() {
+                SESSION_EXPIRED => Ok(json!({"status": "sessionExpired", "warning": null})),
+                NETWORK_ERROR | SYNC_TIMEOUT | SERVER_BUSY | SERVER_ERROR | CLOUD_CHANGED => {
+                    Err(error)
+                }
+                _ => Ok(json!({"status": "blocked", "warning": error})),
+            },
+            result => result,
+        },
         Operation::Upload { local, head } => {
             let (file, snapshot) = Snapshot::read(app)?;
             backup::validate_sync_file(&file)?;
@@ -667,6 +725,15 @@ pub async fn cloud_sync(app: AppHandle, request: Value) -> Result<Value, String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn expired_sync_deadline_skips_the_next_request() {
+        let api = Api::new("https://example.invalid", Some(Instant::now()));
+        assert_eq!(
+            api.send("GET", "/v1/state", None, vec![], None, MAX_RESPONSE),
+            Err(SYNC_TIMEOUT.into())
+        );
+    }
 
     #[test]
     fn automatic_sync_only_transfers_when_one_side_can_safely_change() {

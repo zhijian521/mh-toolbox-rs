@@ -274,6 +274,19 @@ export function buildAssets(sources: AssetSources): AssetSection[] {
     }));
 }
 
+const assetSearchText = new WeakMap<AssetItem, string>();
+
+function searchableAsset(item: AssetItem) {
+    let text = assetSearchText.get(item);
+    if (text === undefined) {
+        text = [item.name, item.subgroup, item.note, ...(item.aliases ?? [])]
+            .join(' ')
+            .toLowerCase();
+        assetSearchText.set(item, text);
+    }
+    return text;
+}
+
 /** 先筛全部索引再分页，等级精确匹配，避免搜 60 时混入 160 级。 */
 export function filterAssets(
     sections: AssetSection[],
@@ -282,24 +295,20 @@ export function filterAssets(
     const words = filter.keyword?.trim().toLowerCase().split(/\s+/).filter(Boolean) ?? [];
     return sections
         .filter((section) => filter.kind === 'all' || section.kind === filter.kind)
-        .map((section) => ({
-            ...section,
-            items: section.items.filter((item) => {
-                if (filter.subgroup && item.subgroup !== filter.subgroup) return false;
-                if (filter.level !== undefined && item.level !== filter.level) return false;
-                if (!words.length) return true;
-                const text = [
-                    section.title,
-                    item.name,
-                    item.subgroup,
-                    item.note,
-                    ...(item.aliases ?? []),
-                ]
-                    .join(' ')
-                    .toLowerCase();
-                return words.every((word) => text.includes(word));
-            }),
-        }))
+        .map((section) => {
+            const title = words.length ? section.title.toLowerCase() : '';
+            const itemWords = words.filter((word) => !title.includes(word));
+            return {
+                ...section,
+                items: section.items.filter((item) => {
+                    if (filter.subgroup && item.subgroup !== filter.subgroup) return false;
+                    if (filter.level !== undefined && item.level !== filter.level) return false;
+                    if (!itemWords.length) return true;
+                    const text = searchableAsset(item);
+                    return itemWords.every((word) => text.includes(word));
+                }),
+            };
+        })
         .filter((section) => section.items.length > 0);
 }
 

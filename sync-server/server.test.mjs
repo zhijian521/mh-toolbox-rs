@@ -4,10 +4,53 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { createSyncServer } from './server.mjs';
-import { createAdmin, digest, openDatabase, resetAdmin } from './storage.mjs';
+import { createAdmin, digest, openDatabase, resetAdmin, transaction } from './storage.mjs';
+
+test('snapshot quota backfills a legacy database and rolls back version deletions', async (context) => {
+    const directory = await mkdtemp(join(tmpdir(), 'mh-sync-quota-test-'));
+    context.after(() => rm(directory, { recursive: true, force: true }));
+    const legacy = new DatabaseSync(join(directory, 'sync.sqlite3'));
+    try {
+        legacy.exec(
+            `CREATE TABLE snapshots (
+                account TEXT NOT NULL, version INTEGER NOT NULL, digest TEXT NOT NULL,
+                created INTEGER NOT NULL, counts TEXT NOT NULL, payload BLOB NOT NULL,
+                PRIMARY KEY (account, version)
+            );
+            INSERT INTO snapshots VALUES ('old', 1, 'digest', 0, '{}', x'01020304');`,
+        );
+    } finally {
+        legacy.close();
+    }
+    const db = openDatabase(directory);
+    try {
+        const bytes = () => db.prepare('SELECT bytes FROM snapshot_usage WHERE id = 1').get().bytes;
+        assert.equal(bytes(), 4);
+        assert.throws(
+            () => transaction(db, true, () => {
+                db.exec("DELETE FROM snapshots WHERE account = 'old'");
+                assert.equal(bytes(), 0);
+                throw new Error('容量校验失败');
+            }),
+            /容量校验失败/u,
+        );
+        assert.equal(bytes(), 4);
+        transaction(db, true, () => {
+            db.exec("INSERT INTO snapshots VALUES ('other', 1, 'digest', 0, '{}', x'010203');");
+            assert.equal(bytes(), 7);
+            db.exec("UPDATE snapshots SET payload = x'0102' WHERE account = 'old'");
+            assert.equal(bytes(), 5);
+            db.exec("DELETE FROM snapshots WHERE account = 'old'");
+        });
+        assert.equal(bytes(), 3);
+    } finally {
+        db.close();
+    }
+});
 
 const password = 'fixture-password';
 

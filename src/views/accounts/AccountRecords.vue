@@ -117,9 +117,8 @@ const activeFilterLabels = computed(() =>
         return [options.find((option) => option.value === value)?.label ?? value];
     }),
 );
-const filtered = computed(() => {
-    const word = keyword.value.trim().toLocaleLowerCase();
-    return newestFirst(
+const ordered = computed(() =>
+    newestFirst(
         filterAccounts(entries.value, {
             from: from.value,
             to: to.value,
@@ -130,20 +129,26 @@ const filtered = computed(() => {
             channel: channel.value,
             source: source.value,
         }),
-    ).filter(
-        (one) =>
-            !word ||
-            [
-                one.category,
-                one.note,
-                one.channel,
-                characterName(roster.value, one.characterId),
-                ...(one.assets ?? []).map(warehouseName),
-            ]
-                .join(' ')
-                .toLocaleLowerCase()
-                .includes(word),
-    );
+    ),
+);
+const searchIndex = computed(() =>
+    ordered.value.map((entry) => ({
+        entry,
+        text: [
+            entry.category,
+            entry.note,
+            entry.channel,
+            characterName(roster.value, entry.characterId),
+            ...(entry.assets ?? []).map(warehouseName),
+        ]
+            .join(' ')
+            .toLocaleLowerCase(),
+    })),
+);
+const filtered = computed(() => {
+    const word = keyword.value.trim().toLocaleLowerCase();
+    if (!word) return ordered.value;
+    return searchIndex.value.filter(({ text }) => text.includes(word)).map(({ entry }) => entry);
 });
 const { page, pages, visible } = usePagination(filtered, 20, selectedPage);
 const sums = computed(() =>

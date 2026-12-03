@@ -36,7 +36,22 @@ CREATE TABLE IF NOT EXISTS snapshots (
     counts TEXT NOT NULL,
     payload BLOB NOT NULL,
     PRIMARY KEY (account, version)
-);`;
+);
+CREATE TABLE IF NOT EXISTS snapshot_usage (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    bytes INTEGER NOT NULL CHECK (bytes >= 0)
+);
+CREATE TRIGGER IF NOT EXISTS snapshot_usage_insert AFTER INSERT ON snapshots BEGIN
+    UPDATE snapshot_usage SET bytes = bytes + length(NEW.payload) WHERE id = 1;
+END;
+CREATE TRIGGER IF NOT EXISTS snapshot_usage_delete AFTER DELETE ON snapshots BEGIN
+    UPDATE snapshot_usage SET bytes = bytes - length(OLD.payload) WHERE id = 1;
+END;
+CREATE TRIGGER IF NOT EXISTS snapshot_usage_update AFTER UPDATE OF payload ON snapshots BEGIN
+    UPDATE snapshot_usage SET bytes = bytes + length(NEW.payload) - length(OLD.payload) WHERE id = 1;
+END;
+
+`;
 
 export class ApiError extends Error {
     constructor(status, message) {
@@ -54,7 +69,14 @@ export function openDatabase(directory = process.env.MH_SYNC_DATA || defaultData
     const db = new DatabaseSync(join(directory, 'sync.sqlite3'), { timeout: 5000 });
     try {
         db.exec('PRAGMA journal_mode = WAL;');
-        db.exec(schema);
+        transaction(db, true, () => {
+            db.exec(schema);
+            if (!db.prepare('SELECT 1 FROM snapshot_usage WHERE id = 1').get()) {
+                db.exec(
+                    'INSERT INTO snapshot_usage SELECT 1, coalesce(sum(length(payload)), 0) FROM snapshots',
+                );
+            }
+        });
         return db;
     } catch (error) {
         db.close();

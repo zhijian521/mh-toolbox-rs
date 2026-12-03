@@ -1,7 +1,7 @@
 //! 上线记录与点卡设置共用查询及写入；跨领域事务仍由父模块编排。
 use rusqlite::{params, Connection, OptionalExtension};
 
-use super::{OnlinePayload, OnlineSession, OnlineSettings};
+use super::{delete_missing_rows, OnlinePayload, OnlineSession, OnlineSettings};
 
 /// `online_load` 的本体。拆出来的理由与 `load_income` 一样：测试能对着临时目录跑。
 pub(super) fn load_online(conn: &Connection) -> Result<OnlinePayload, String> {
@@ -57,16 +57,19 @@ pub(super) fn save_online(conn: &mut Connection, payload: &OnlinePayload) -> Res
         .transaction()
         .map_err(|error| format!("开事务失败：{error}"))?;
 
-    tx.execute("DELETE FROM online_sessions", [])
-        .map_err(|error| format!("清空上线记录失败：{error}"))?;
+    delete_missing_rows(
+        &tx,
+        "DELETE FROM online_sessions WHERE id NOT IN (SELECT value FROM json_each(?1))",
+        payload.sessions.iter().map(|session| &session.id),
+    )?;
     for session in &payload.sessions {
         insert_online_session(&tx, session)?;
     }
 
-    /* 口径是单行：`INSERT OR REPLACE` 靠 `id = 1` 这条约束盖掉旧值。
-     * 布尔存 0/1——SQLite 没有布尔类型，而 `INTEGER` 一列比多一张表省事得多。 */
     tx.execute(
-        "INSERT OR REPLACE INTO online_settings (id, card_price, card_cost) VALUES (1, ?1, ?2)",
+        "INSERT INTO online_settings (id, card_price, card_cost) VALUES (1, ?1, ?2)
+         ON CONFLICT(id) DO UPDATE SET card_price = excluded.card_price, card_cost = excluded.card_cost
+         WHERE (card_price, card_cost) IS NOT (excluded.card_price, excluded.card_cost)",
         params![
             payload.settings.card_price,
             if payload.settings.card_cost { 1 } else { 0 },
@@ -78,7 +81,7 @@ pub(super) fn save_online(conn: &mut Connection, payload: &OnlinePayload) -> Res
     Ok(())
 }
 
-/// 写一行上线记录。`INSERT OR REPLACE`：同一 id 再写一次是覆盖（与其余各表同语义）。
+/// 新增或更新一行上线记录，保留没有变化的行。
 pub(super) fn insert_online_session(
     conn: &Connection,
     session: &OnlineSession,
@@ -86,23 +89,34 @@ pub(super) fn insert_online_session(
     /* 名单序列化失败只可能是内有坏字符，这里退回空数组而不是让整次保存失败：
      * 一条记录写不进去，用户丢掉的是这段时间；名单丢了只影响分摊，还能手动补。 */
     let roster = serde_json::to_string(&session.roster).unwrap_or_else(|_| "[]".to_string());
-    conn.execute(
-        "INSERT OR REPLACE INTO online_sessions
-            (id, date, start_at, end_at, character_id, roster, card_price, note, created_at, card_cost)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-        params![
-            session.id,
-            session.date,
-            session.start_at,
-            session.end_at,
-            session.character_id,
-            roster,
-            session.card_price,
-            session.note,
-            session.created_at,
-            session.card_cost,
-        ],
-    )
-    .map_err(|error| format!("写上线记录失败：{error}"))?;
+    let mut statement = conn
+        .prepare_cached(
+            "INSERT INTO online_sessions
+                (id, date, start_at, end_at, character_id, roster, card_price, note, created_at, card_cost)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+             ON CONFLICT(id) DO UPDATE SET
+                date = excluded.date, start_at = excluded.start_at, end_at = excluded.end_at,
+                character_id = excluded.character_id, roster = excluded.roster, card_price = excluded.card_price,
+                note = excluded.note, created_at = excluded.created_at, card_cost = excluded.card_cost
+             WHERE (date, start_at, end_at, character_id, roster, card_price, note, created_at, card_cost) IS NOT
+                (excluded.date, excluded.start_at, excluded.end_at, excluded.character_id, excluded.roster, excluded.card_price, excluded.note, excluded.created_at, excluded.card_cost)",
+        )
+        .map_err(|error| format!("准备账本写入失败：{error}"))?;
+    statement
+        .execute(
+            params![
+                session.id,
+                session.date,
+                session.start_at,
+                session.end_at,
+                session.character_id,
+                roster,
+                session.card_price,
+                session.note,
+                session.created_at,
+                session.card_cost,
+            ],
+        )
+        .map_err(|error| format!("写上线记录失败：{error}"))?;
     Ok(())
 }

@@ -1,5 +1,5 @@
 import { commands } from './bindings';
-import { withLedgerReplacement } from './persist';
+import { ledgerWriteRevision, prepareLedgerSnapshot, withLedgerReplacement } from './persist';
 
 export type SyncConnection = { username: string };
 type SyncAccess = { configured: boolean; connection: SyncConnection | null };
@@ -42,7 +42,7 @@ type DownloadReceipt = SyncReceipt & {
     result: { backupPath: string; truncated: number; truncatedItems: number };
 };
 
-type IdleStatus = SyncState['relation'] | 'active' | 'paused';
+type IdleStatus = SyncState['relation'] | 'active' | 'paused' | 'sessionExpired' | 'blocked';
 export type AutomaticSyncResult =
     | { status: IdleStatus; warning: string | null }
     | { status: 'uploaded'; receipt: SyncReceipt }
@@ -66,17 +66,21 @@ export const syncLogin = (login: Login) =>
         device: 'Windows 电脑',
     }) as Promise<LoginResult>;
 
-export const syncState = () =>
-    withLedgerReplacement(
-        () => commands.cloudSync({ action: 'state' }) as Promise<SyncState>,
-        () => false,
-    );
+async function prepareSyncSnapshot() {
+    if (!(await prepareLedgerSnapshot())) throw new Error('仍有数据未保存，请先重试保存');
+    return ledgerWriteRevision.value;
+}
 
-export const syncUpload = (preview: Preview) =>
-    withLedgerReplacement(
-        () => commands.cloudSync({ action: 'upload', ...preview }) as Promise<SyncReceipt>,
-        () => false,
-    );
+export async function syncState() {
+    await prepareSyncSnapshot();
+    return commands.cloudSync({ action: 'state' }) as Promise<SyncState>;
+}
+
+export async function syncUpload(preview: Preview) {
+    const revision = await prepareSyncSnapshot();
+    const receipt = (await commands.cloudSync({ action: 'upload', ...preview })) as SyncReceipt;
+    return { ...receipt, revision };
+}
 
 export const syncDownload = (preview: Preview) =>
     withLedgerReplacement(

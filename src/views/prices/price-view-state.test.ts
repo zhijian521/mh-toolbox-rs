@@ -8,6 +8,7 @@ describe('物价浏览状态', () => {
         first.category.value = '材料';
         first.sub.value = '宝石';
         first.scroll.value.top = 280;
+        first.scroll.value.restoreCount = 36;
         const next = usePriceViewState();
         expect([
             next.keyword.value,
@@ -16,7 +17,9 @@ describe('物价浏览状态', () => {
             next.scroll.value.top,
         ]).toEqual(['宝石', '材料', '宝石', 280]);
         next.keyword.value = next.category.value = next.sub.value = '';
+        expect(next.scroll.value.restoreCount).toBe(36);
         next.scroll.value.top = 0;
+        next.scroll.value.restoreCount = 0;
         expect(first.keyword.value).toBe('');
         expect(first.scroll.value.top).toBe(0);
     });

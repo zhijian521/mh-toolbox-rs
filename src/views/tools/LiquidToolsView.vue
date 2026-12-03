@@ -3,7 +3,11 @@ import { provide } from 'vue';
 import { RouterView } from 'vue-router';
 import { glassLedger } from '../../components/glass-ledger';
 import { GlassButton, GlassCard } from '../../components/liquid-glass';
-import { loadLiquidRoster } from '../../liquid-ledger-data';
+
+async function reloadRoster() {
+    const { loadLiquidRoster } = await import('../../liquid-ledger-data');
+    await loadLiquidRoster();
+}
 
 provide(glassLedger, {
     card: GlassCard,
@@ -14,10 +18,7 @@ provide(glassLedger, {
 
 <template>
     <RouterView v-slot="{ Component, route }">
-        <component
-            :is="Component"
-            v-bind="route.name === 'tool-growth' ? { reloadRoster: loadLiquidRoster } : {}"
-        />
+        <component :is="Component" v-bind="route.name === 'tool-growth' ? { reloadRoster } : {}" />
     </RouterView>
 </template>
 

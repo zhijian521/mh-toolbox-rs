@@ -18,6 +18,7 @@ import {
     localReplacementNotice,
     markManualSyncComplete,
     pauseAutoSync,
+    resumeAutoSyncAfterLogin,
     setAutoSync,
     waitForAutoSync,
 } from '../../services/auto-sync';
@@ -180,6 +181,7 @@ function login() {
         }
         recoveryUsername.value = '';
         connection.value = outcome.connection;
+        resumeAutoSyncAfterLogin(outcome.connection.username);
         invite.value = '';
         await readState();
     });
@@ -249,7 +251,7 @@ function transfer(direction: 'upload' | 'download') {
         try {
             if (upload) {
                 const receipt = await syncUpload(preview);
-                markManualSyncComplete(receipt.warning);
+                markManualSyncComplete(receipt.warning, receipt.revision);
                 message.value = `已上传，云端版本 ${receipt.version.number}。${receipt.warning ?? ''}`;
             } else {
                 const { result, version, warning } = await syncDownload(preview);

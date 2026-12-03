@@ -16,6 +16,7 @@ let started = false;
 let panelsOpen = 0;
 let running: Promise<void> | undefined;
 let pendingUpload = !!account.value;
+let needsManualSync = false;
 let comparedRevision = ledgerWriteRevision.value;
 let leaving = false;
 
@@ -25,35 +26,50 @@ export function autoSyncEnabled(username: string) {
     return account.value === username;
 }
 
+function resetAutoSync() {
+    pendingUpload = !!account.value;
+    needsManualSync = false;
+    message.value = '';
+    schedule(saveDelay);
+}
+
 export function setAutoSync(enabledFor: string | null) {
     if (!writePreference(preferenceKey, enabledFor ?? '')) throw new Error('自动同步设置未能保存');
-    pendingUpload = !!enabledFor;
     account.value = enabledFor;
-    message.value = '';
+    resetAutoSync();
+}
+
+export function resumeAutoSyncAfterLogin(username: string) {
+    if (autoSyncEnabled(username)) resetAutoSync();
 }
 
 export function clearAutoSync() {
     account.value = null;
-    pendingUpload = false;
-    message.value = '';
+    resetAutoSync();
     writePreference(preferenceKey, '');
 }
 
-export function markManualSyncComplete(warning: string | null) {
-    pendingUpload = !!warning;
+export function markManualSyncComplete(warning: string | null, revision: number) {
+    needsManualSync = false;
+    comparedRevision = revision;
+    pendingUpload = !!warning || ledgerWriteRevision.value !== revision;
     message.value = warning ?? '';
+    schedule(saveDelay);
 }
 
 function setResult(result: AutomaticSyncResult, revision: number) {
+    needsManualSync =
+        result.status === 'paused' ||
+        result.status === 'conflict' ||
+        result.status === 'unlinked' ||
+        result.status === 'sessionExpired' ||
+        result.status === 'blocked';
     if (ledgerWriteRevision.value === revision) {
         comparedRevision = revision;
-        pendingUpload = !(
-            result.status === 'aligned' ||
-            result.status === 'cloud' ||
-            result.status === 'paused' ||
-            result.status === 'uploaded' ||
-            result.status === 'downloaded'
-        );
+        pendingUpload =
+            (needsManualSync && result.status !== 'paused') ||
+            result.status === 'local' ||
+            result.status === 'empty';
     }
     if (result.status === 'uploaded' || result.status === 'downloaded') {
         const { receipt } = result;
@@ -79,6 +95,8 @@ function setResult(result: AutomaticSyncResult, revision: number) {
         unlinked: '请先手动上传或拉取一次，确认要保留哪份账本',
         active: '结束本机上线计时后会继续自动同步',
         paused: localReplacementNotice,
+        sessionExpired: '在线同步登录已失效，请重新登录',
+        blocked: '自动同步已暂停，请在设置中查看或重试',
         empty: '',
         local: '',
     };
@@ -98,9 +116,13 @@ export async function restoreCloudAtStartup() {
         const access = await syncConnection();
         if (access.connection?.username === username) {
             const revision = ledgerWriteRevision.value;
-            setResult(await syncAutomatically(username, true), revision);
+            const result = await syncAutomatically(username, true);
+            setResult(result, revision);
+            if (result.status === 'downloaded') return message.value;
         } else {
             pendingUpload = false;
+            needsManualSync = true;
+            message.value = '请登录已开启自动同步的账号，或重新设置自动同步';
         }
     } catch (error) {
         setFailure(error);
@@ -110,7 +132,7 @@ export async function restoreCloudAtStartup() {
 function schedule(delay: number) {
     clearTimeout(timer);
     timer = undefined;
-    if (started && account.value && !panelsOpen && !leaving) {
+    if (hasPendingAutoSync() && !needsManualSync && !panelsOpen && !leaving) {
         timer = setTimeout(() => {
             timer = undefined;
             runBackground();
@@ -120,12 +142,11 @@ function schedule(delay: number) {
 
 function runBackground(prepared = false) {
     const username = account.value;
-    if (!username || panelsOpen) return;
+    if (!username || !hasPendingAutoSync() || needsManualSync || panelsOpen) return;
     if (running) {
         schedule(saveDelay);
         return running;
     }
-    const revision = ledgerWriteRevision.value;
     running = Promise.resolve().then(async () => {
         let retry = false;
         try {
@@ -136,6 +157,7 @@ function runBackground(prepared = false) {
                 message.value = '本机账本尚未保存，自动同步稍后重试';
                 return;
             }
+            const revision = ledgerWriteRevision.value;
             const result = prepared
                 ? await syncAutomatically(username, false, true)
                 : await syncAutomatically(username, false);
@@ -158,6 +180,7 @@ export function hasPendingAutoSync() {
 /** 调用方已收齐写入并锁住账本，离开前最多多等三秒。 */
 export async function finishAutoSync() {
     if (!hasPendingAutoSync()) return true;
+    if (needsManualSync) return false;
     leaving = true;
     schedule(saveDelay);
     let deadline: ReturnType<typeof setTimeout> | undefined;
@@ -209,6 +232,5 @@ export function startAutoSync() {
         },
         { flush: 'sync' },
     );
-    watch(account, () => schedule(saveDelay), { flush: 'sync' });
     schedule(saveDelay);
 }

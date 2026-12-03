@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-type Route = { path: string };
+type Route = { path: string; name?: string };
 type RouteGuard = (to?: Route, from?: Route) => Promise<void | boolean> | boolean;
 
 const host = vi.hoisted(() => ({
@@ -12,6 +12,8 @@ const host = vi.hoisted(() => ({
     flushDaily: vi.fn<() => Promise<boolean>>(),
     beforeRoute: vi.fn<(guard: RouteGuard) => void>(),
     notify: vi.fn(),
+    afterPaint: vi.fn<() => Promise<void>>(),
+    appReady: vi.fn(),
     guard: vi.fn<(beforeClose: () => Promise<boolean>) => void>(),
     canDiscard: vi.fn<() => Promise<boolean>>(),
     flush: vi.fn<() => Promise<boolean>>(),
@@ -38,13 +40,15 @@ vi.mock('./composables/use-confirm', () => ({ askConfirm: host.notify }));
 vi.mock('./LiquidApp.vue', () => ({ default: {} }));
 vi.mock('./composables/use-draft-guard', () => ({ confirmDiscardDrafts: host.canDiscard }));
 vi.mock('./services/persist', () => ({ flushPendingWrites: host.flush }));
-vi.mock('./services/desktop', () => ({ guardWindowClose: host.guard }));
+vi.mock('./after-paint', () => ({ afterPaint: host.afterPaint }));
+vi.mock('./services/desktop', () => ({ guardWindowClose: host.guard, notifyAppReady: host.appReady }));
 
 beforeEach(() => {
     vi.resetModules();
     vi.resetAllMocks();
     host.startup.mockResolvedValue(undefined);
     host.rules.mockResolvedValue(undefined);
+    host.afterPaint.mockResolvedValue(undefined);
     host.restoreCloud.mockResolvedValue(undefined);
     host.finishAutoSync.mockResolvedValue(true);
     host.flushDaily.mockResolvedValue(true);
@@ -153,4 +157,19 @@ it('玻璃收益页切换受草稿保护，同页面操作地址直接通过', a
     expect(host.canDiscard).not.toHaveBeenCalled();
     expect(await guard({ path: '/prices' }, income)).toBe(false);
     expect(host.canDiscard).toHaveBeenCalledOnce();
+});
+
+it('独立工具可在账本就绪前进入，绘制后通知桌面预热 OCR', async () => {
+    host.startup.mockReturnValue(new Promise(() => {}));
+    let paint!: () => void;
+    host.afterPaint.mockReturnValue(new Promise((resolve) => {
+        paint = resolve;
+    }));
+    await import('./liquid-main');
+    await host.beforeRoute.mock.calls[0][0]({ path: '/tools/assets', name: 'tool-assets' });
+    expect(host.rules).not.toHaveBeenCalled();
+    expect(host.appReady).not.toHaveBeenCalled();
+    paint();
+    await Promise.resolve();
+    expect(host.appReady).toHaveBeenCalledOnce();
 });

@@ -1,7 +1,8 @@
-import { createApp } from 'vue';
+import { createApp, nextTick } from 'vue';
 import { createRouter, createWebHashHistory } from 'vue-router';
 import type { RouteComponent } from 'vue-router';
 import LiquidApp from './LiquidApp.vue';
+import { afterPaint } from './after-paint';
 import { startLiquidTiming } from './liquid-timing';
 import { DEFAULT_PATH, NAV_ITEMS } from './navigation';
 import { TOOLS, type ToolPage } from './tools';
@@ -10,7 +11,7 @@ import { confirmAutoSyncBeforeLeaving } from './composables/use-auto-sync-leave'
 import { prepareLedgerStartup } from './services/ledger-startup';
 import { startAutoSync } from './services/auto-sync';
 import { confirmDiscardDrafts } from './composables/use-draft-guard';
-import { guardWindowClose } from './services/desktop';
+import { guardWindowClose, notifyAppReady } from './services/desktop';
 import { loadGameData } from './services/game-data';
 import { flushPendingWrites } from './services/persist';
 import './styles/rounded-font.css';
@@ -105,17 +106,26 @@ const router = createRouter({
     ],
 });
 
-// 外壳可以先绘制。业务页进入前等待旧账检测和游戏规则，直达工具时也能读到活动。
+// 业务页等账本和游戏规则，独立工具可以先进入。
 const startup = prepareLedgerStartup().then((notice) => {
     startAutoSync();
     return notice;
 });
-const gameRules = loadGameData();
-router.beforeEach(async () => {
-    await Promise.all([startup, gameRules]);
+const standaloneRoutes = new Set(['tools', 'tool-fengyao', 'tool-ghost', 'tool-assets']);
+router.beforeEach(async (to) => {
+    if (typeof to?.name === 'string' && standaloneRoutes.has(to.name)) return;
+    await Promise.all([startup, loadGameData()]);
 });
 router.beforeEach((to, from) => to.path === from.path || confirmDiscardDrafts());
 createApp(LiquidApp, { items }).use(router).mount('#app');
+void router.isReady().then(
+    async () => {
+        await nextTick();
+        await afterPaint();
+        void notifyAppReady();
+    },
+    (error: unknown) => console.error('页面加载失败', error),
+);
 void startup.then(async (notice) => {
     if (!notice) return;
     await router.isReady();

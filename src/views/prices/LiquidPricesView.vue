@@ -136,24 +136,31 @@ const selectedItem = computed(() => {
 const matchingItems = computed(() =>
     filterItems(items.value, { keyword: keyword.value, category: category.value, sub: sub.value }),
 );
-const mountedItems = useProgressiveList(
-    matchingItems,
-    12,
-    () => hasFilters.value || scroll.value.top > 0,
-);
-// 当前路由拥有独立的 main；待列表完成布局后恢复，避免在加载卡片上被截为 0。
+const priceGrid = ref<HTMLElement | null>(null);
+let restoreTop = scroll.value.top;
+const mountedItems = useProgressiveList(matchingItems, 12, () => false, {
+    initialCount: restoreTop > 0 ? scroll.value.restoreCount : 0,
+    resetKey: () => JSON.stringify([keyword.value, category.value, sub.value]),
+});
 const scrollHost = computed(() =>
     loaded.value && !loading.value && !error.value ? page.value?.parentElement : null,
 );
 watch(
-    scrollHost,
-    (host) => {
-        if (host) host.scrollTop = scroll.value.top;
+    [scrollHost, () => mountedItems.value.length],
+    ([host]) => {
+        if (!host || restoreTop <= 0) return;
+        const enoughRows = host.scrollHeight - host.clientHeight >= restoreTop;
+        if (enoughRows || mountedItems.value.length === matchingItems.value.length) {
+            host.scrollTop = restoreTop;
+            restoreTop = 0;
+        }
     },
     { flush: 'post' },
 );
 watch([keyword, category, sub], () => {
+    restoreTop = 0;
     scroll.value.top = 0;
+    scroll.value.restoreCount = 0;
     if (scrollHost.value) scrollHost.value.scrollTop = 0;
 });
 watch(subcategories, (options) => {
@@ -343,7 +350,21 @@ async function retryWrites() {
 }
 
 onBeforeRouteLeave(() => {
-    if (scrollHost.value) scroll.value.top = scrollHost.value.scrollTop;
+    const host = scrollHost.value;
+    if (!host || restoreTop > 0) return;
+    scroll.value.top = host.scrollTop;
+    if (!priceGrid.value || host.scrollTop === 0) return;
+    const cards = priceGrid.value.children;
+    const bottom = host.getBoundingClientRect().bottom;
+    // 网格同排顶边相同，先找到可视区后的第一张卡，再给恢复后的布局留一批余量。
+    let first = 0;
+    let last = cards.length;
+    while (first < last) {
+        const middle = Math.floor((first + last) / 2);
+        if (cards[middle].getBoundingClientRect().top < bottom) first = middle + 1;
+        else last = middle;
+    }
+    scroll.value.restoreCount = first + 12;
 });
 
 let preloadTimer: number | undefined;
@@ -443,7 +464,7 @@ onBeforeUnmount(() => {
                 </div>
             </div>
 
-            <div v-if="matchingItems.length" class="price-grid">
+            <div v-if="matchingItems.length" ref="priceGrid" class="price-grid">
                 <LiquidPriceCard
                     v-for="item in mountedItems"
                     :key="item.id"
