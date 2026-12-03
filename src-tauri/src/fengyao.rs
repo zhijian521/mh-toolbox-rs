@@ -902,7 +902,8 @@ mod tests {
     #[test]
     fn new_wanzi_spawn_alerts_once_despite_misread_ending() {
         let lines = [
-            "[系统]香坊大吡花挖宝时不慎挖塌了妖怪的房子，一群无家可归的妖怪正在碗子山寻鲜闹事".into(),
+            "[系统]香坊大吡花挖宝时不慎挖塌了妖怪的房子，一群无家可归的妖怪正在碗子山寻鲜闹事"
+                .into(),
             "各路英雄快前往平乱心！".into(),
         ];
         let config = config();

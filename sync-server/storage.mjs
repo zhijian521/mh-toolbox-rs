@@ -88,13 +88,21 @@ export function identifier() {
 }
 
 export async function passwordHash(password, salt = randomBytes(16)) {
-    const key = await deriveKey(password, salt, 64, { N: 2 ** 15, r: 8, p: 3, maxmem: 48 * 1024 ** 2 });
+    const key = await deriveKey(password, salt, 64, {
+        N: 2 ** 15,
+        r: 8,
+        p: 3,
+        maxmem: 48 * 1024 ** 2,
+    });
     return Buffer.concat([salt, key]);
 }
 
 export function validateCredentials(username, password) {
     requireCondition(
-        typeof username === 'string' && username.length >= 3 && username.length <= 32 && !/[^a-z0-9_]/u.test(username),
+        typeof username === 'string' &&
+            username.length >= 3 &&
+            username.length <= 32 &&
+            !/[^a-z0-9_]/u.test(username),
         400,
         '用户名须为 3–32 位小写字母、数字或下划线',
     );
@@ -111,14 +119,20 @@ export async function createAdmin(db, username, password) {
         const existing = db.prepare('SELECT 1 FROM accounts WHERE name = ?').get(username);
         requireCondition(!existing, 409, '用户名已被使用');
         db.prepare('INSERT INTO accounts (id, name, password, admin) VALUES (?, ?, ?, 1)').run(
-            identifier(), username, hash,
+            identifier(),
+            username,
+            hash,
         );
     });
 }
 
 // The caller holds an immediate transaction through the credential change and device revocation.
 export function replaceCredentials(db, accountId, username, hash) {
-    db.prepare('UPDATE accounts SET name = ?, password = ? WHERE id = ?').run(username, hash, accountId);
+    db.prepare('UPDATE accounts SET name = ?, password = ? WHERE id = ?').run(
+        username,
+        hash,
+        accountId,
+    );
     db.prepare('DELETE FROM devices WHERE account = ?').run(accountId);
 }
 
@@ -128,24 +142,38 @@ export async function resetAdmin(db, username, password) {
     transaction(db, true, () => {
         const admin = db.prepare('SELECT id FROM accounts WHERE admin = 1').get();
         requireCondition(admin, 404, '管理员尚未创建，请先运行 npm run admin');
-        const conflict = db.prepare('SELECT 1 FROM accounts WHERE name = ? AND id <> ?').get(username, admin.id);
+        const conflict = db
+            .prepare('SELECT 1 FROM accounts WHERE name = ? AND id <> ?')
+            .get(username, admin.id);
         requireCondition(!conflict, 409, '用户名已被使用');
         replaceCredentials(db, admin.id, username, hash);
     });
 }
 
 export function passwordMatches(account, hash) {
-    return Boolean(account && account.password.length === hash.length && timingSafeEqual(hash, account.password));
+    return Boolean(
+        account &&
+        account.password.length === hash.length &&
+        timingSafeEqual(hash, account.password),
+    );
 }
 
 // Both callers hold an immediate write transaction through allocation and insertion.
 export function issueInvites(db, limit, count) {
     const now = nowSeconds();
     db.prepare('DELETE FROM invites WHERE expires <= ?').run(now);
-    const { total } = db.prepare(`
+    const { total } = db
+        .prepare(
+            `
         SELECT (SELECT count(*) FROM accounts WHERE admin = 0) + (SELECT count(*) FROM invites) AS total
-    `).get();
-    requireCondition(total + count <= limit, 409, `受邀名额不足，当前剩余 ${Math.max(0, limit - total)} 个`);
+    `,
+        )
+        .get();
+    requireCondition(
+        total + count <= limit,
+        409,
+        `受邀名额不足，当前剩余 ${Math.max(0, limit - total)} 个`,
+    );
     const expiresAt = now + 7 * 86400;
     const insert = db.prepare('INSERT INTO invites VALUES (?, ?, ?)');
     return Array.from({ length: count }, () => {

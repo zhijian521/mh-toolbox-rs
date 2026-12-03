@@ -14,13 +14,13 @@
 4. 在服务器交互终端进入同一目录，以项目运行用户和相同 Node 版本执行 `npm run admin`。按提示输入初始管理员的用户名和密码，密码输入时不回显。创建或恢复管理员时均使用与服务相同的数据目录。
 5. 将域名解析到服务器，在宝塔绑定域名并启用 SSL。反向代理目标为 `http://127.0.0.1:8080`（使用实际端口）。关闭代理缓存，保留 `Authorization` 和 `X-Sync-Base` 请求头。在该域名实际生效的 Nginx 代理配置中设置以下指令。已有同名指令时修改其值。使用该配置后，在 `sync-server/.env` 设置 `MH_SYNC_TRUST_LOCAL_PROXY=1` 并重启 Node 项目。
 
-   ```nginx
-   client_max_body_size 32m;
-   proxy_set_header Host $http_host;
-   proxy_set_header X-Sync-Client-IP $remote_addr;
-   ```
+    ```nginx
+    client_max_body_size 32m;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Sync-Client-IP $remote_addr;
+    ```
 
-   `32m` 同时容纳默认上限内的桌面压缩账本和后台 JSON 导入。Nginx 用连接地址覆盖 `X-Sync-Client-IP`，应用只从本机代理连接读取该头。登录和注册合用每来源每分钟 10 次的额度，以及全站每分钟 30 次的额度。若代理之前还有 CDN 或负载均衡，先在 Nginx 配好可信上游的真实地址解析。
+    `32m` 同时容纳默认上限内的桌面压缩账本和后台 JSON 导入。Nginx 用连接地址覆盖 `X-Sync-Client-IP`，应用只从本机代理连接读取该头。登录和注册合用每来源每分钟 10 次的额度，以及全站每分钟 30 次的额度。若代理之前还有 CDN 或负载均衡，先在 Nginx 配好可信上游的真实地址解析。
 
 6. 从自己的电脑打开同步域名的 `/health`，应收到 `{"ok":true}`。需要后台时按下面的步骤配置 `/admin/`，然后从桌面客户端测试一次上传和拉取。
 
@@ -68,16 +68,16 @@ MH_SYNC_SERVER_URL=https://sync.example.com
 
 ## 容量和备份
 
-| 服务端 `.env` 变量 | 默认值 | 用途 |
-| --- | ---: | --- |
-| `PORT` | 8080 | 本机监听端口 |
-| `MH_SYNC_DATA` | 项目目录下 `data/` | SQLite 数据目录，建议填写绝对路径 |
-| `MH_SYNC_TRUST_LOCAL_PROXY` | 关闭 | 设为 `1` 后，从本机代理转发的 `X-Sync-Client-IP` 获取登录和注册的来源地址 |
-| `MH_SYNC_ACCOUNTS` | 10 | 普通账号名额，包含有效邀请码预留的名额 |
-| `MH_SYNC_DEVICES` | 3 | 每账号允许登录的设备数，设备登录有效期 90 天 |
-| `MH_SYNC_VERSIONS` | 5 | 每账号保留的最近版本数 |
-| `MH_SYNC_MAX_MIB` | 8 | 单份 gzip 快照上限，解压上限为 32 MiB。调整时一并检查代理上限 |
-| `MH_SYNC_QUOTA_MIB` | 256 | 所有账号的压缩快照总容量。另给 SQLite、WAL 和备份留空间 |
+| 服务端 `.env` 变量          |             默认值 | 用途                                                                      |
+| --------------------------- | -----------------: | ------------------------------------------------------------------------- |
+| `PORT`                      |               8080 | 本机监听端口                                                              |
+| `MH_SYNC_DATA`              | 项目目录下 `data/` | SQLite 数据目录，建议填写绝对路径                                         |
+| `MH_SYNC_TRUST_LOCAL_PROXY` |               关闭 | 设为 `1` 后，从本机代理转发的 `X-Sync-Client-IP` 获取登录和注册的来源地址 |
+| `MH_SYNC_ACCOUNTS`          |                 10 | 普通账号名额，包含有效邀请码预留的名额                                    |
+| `MH_SYNC_DEVICES`           |                  3 | 每账号允许登录的设备数，设备登录有效期 90 天                              |
+| `MH_SYNC_VERSIONS`          |                  5 | 每账号保留的最近版本数                                                    |
+| `MH_SYNC_MAX_MIB`           |                  8 | 单份 gzip 快照上限，解压上限为 32 MiB。调整时一并检查代理上限             |
+| `MH_SYNC_QUOTA_MIB`         |                256 | 所有账号的压缩快照总容量。另给 SQLite、WAL 和备份留空间                   |
 
 如果更换电脑时登录名额已满，可以从旧电脑退出，或重新输入密码并确认替换旧登录。服务会释放最早的旧设备名额，云端账本和所有电脑的本机账本都会保留。使用此功能前需要更新同步服务。
 

@@ -25,17 +25,17 @@ icons/
 
 两条规则：**根目录不许放图**，一个类目一个子目录；**文件名以目录名开头**（`skill/skill-01.webp`、`school/school-skill-datang-1.webp`）。两条都由 `src/services/game-icons.test.ts` 的「图标目录结构」断言盯着，丢在根下或一个目录住两个类目，`npm run check` 当场红——这批文件会一直长（2026-11-04 一天 268 → 390），规范见 `docs/GAME-ASSETS.md` §9。
 
-| 目录       | 内容     | 数量 | 来源（客户端）                                         |
-| ---------- | -------- | ---- | ------------------------------------------------------ |
-| `skill/`   | 生活技能 | 21   | PNG，`icons.json` 的 `imports.skill`                   |
-| `story/`   | 剧情技能 | 11   | PNG，`icons.json` 的 `imports.story`                   |
-| `active/`  | 装备特技 | 69   | PNG，`icons.json` 的 `imports.active`                  |
-| `school/`  | 门派技能 | 147  | PNG，21 门派 × 7 项，`school-icons.json`               |
-| `gear/`    | 装备图标 | 83   | `item120`，7 部位 × 60~160，`gear-icons.json`          |
-| `weapon/`  | 武器图标 | 231  | `item120`，21 组，`weapon-icons.json`                  |
-| `lingshi/` | 灵饰图标 | 20   | `item120`，4 部位 × 60~140，`lingshi-icons.json`       |
-| `item/`    | 速记物品 | 65   | 固定价与浮动价物品见 `quick-items.json`                |
-| `yupo/`    | 玉魄图标 | 2    | `item120`，上古玉魄·阴 / ·阳，无清单                   |
+| 目录       | 内容     | 数量 | 来源（客户端）                                   |
+| ---------- | -------- | ---- | ------------------------------------------------ |
+| `skill/`   | 生活技能 | 21   | PNG，`icons.json` 的 `imports.skill`             |
+| `story/`   | 剧情技能 | 11   | PNG，`icons.json` 的 `imports.story`             |
+| `active/`  | 装备特技 | 69   | PNG，`icons.json` 的 `imports.active`            |
+| `school/`  | 门派技能 | 147  | PNG，21 门派 × 7 项，`school-icons.json`         |
+| `gear/`    | 装备图标 | 83   | `item120`，7 部位 × 60~160，`gear-icons.json`    |
+| `weapon/`  | 武器图标 | 231  | `item120`，21 组，`weapon-icons.json`            |
+| `lingshi/` | 灵饰图标 | 20   | `item120`，4 部位 × 60~140，`lingshi-icons.json` |
+| `item/`    | 速记物品 | 65   | 固定价与浮动价物品见 `quick-items.json`          |
+| `yupo/`    | 玉魄图标 | 2    | `item120`，上古玉魄·阴 / ·阳，无清单             |
 
 **文件名口径**：`item/` 是 `quick-items.json` 的 **id** 不是序号，`gear/` 是**序号**且序号即等级升序（第 1 个 = 60 级），等级、`b`/`c`、乾/坤后缀见 `../data/README.md`。`yupo/` 两件的名字有三份（客户端「上古玉魄·阴」、装备格 key「玉魄·阴」、文件名 `yupo-yin`），靠 `character.ts` 的 `GEAR_SLOT_ICON` 对上、**不写清单**（两条记录，清单会成为第二份真源）。装备特效 18 项**没有图标**，师门法术（墨绿 45 个）**不收**。
 

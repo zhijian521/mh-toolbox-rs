@@ -288,6 +288,17 @@ onMounted(() => focusInput(content, 'input[aria-label="角色名"]'));
     padding-right: var(--card-pad-x);
     scrollbar-gutter: auto;
 }
+/* 属性预览多一行角色资料，收紧分组留白，保留读数行和输入框尺寸。 */
+.ocr-card :deep(.attr-layout) {
+    row-gap: 8px;
+}
+.ocr-card :deep(.attr-layout .group-head) {
+    --gh-mb: 5px;
+    margin-top: 0;
+}
+.ocr-card :deep(.exp-row) {
+    margin-top: 10px;
+}
 .editor-validation {
     display: flex;
     flex: 1;

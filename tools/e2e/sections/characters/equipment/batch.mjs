@@ -1,6 +1,11 @@
 export async function batch(ctx, tools) {
     const { cdp, ui, t } = ctx;
     const { readGear, upload, waitUpload } = tools;
+    const sideBySide = `(() => {
+        const image = document.querySelector('.gear-editor .upload-left');
+        const detail = document.querySelector('.gear-editor .upload-detail');
+        return image.getBoundingClientRect().right <= detail.getBoundingClientRect().left;
+    })()`;
     await t.step('全部修改批量上传：灵饰与玉魄自动定位，保存后重载仍在', async () => {
         await ui.clickIn('.roster .char', 'E2E改名后', { label: '编辑这个角色' });
         await ui.waitFor(`!!document.querySelector('.editor')`);
@@ -37,7 +42,9 @@ export async function batch(ctx, tools) {
         t.check('有效截图依次识别完成，中间失败不阻断后续图片', await waitUpload(true));
         t.check(
             '批量失败信息不会被后续成功覆盖',
-            (await ui.text('.gear-editor .upload-error')).includes('无法识别的图片.png'),
+            (await ui.text('.gear-editor .upload-left > [role=alert]')).includes(
+                '无法识别的图片.png',
+            ),
         );
         t.check(
             '自动选中最后识别的玉魄',
@@ -53,7 +60,7 @@ export async function batch(ctx, tools) {
             '切到未上传的部位时显示截图空位，保持两栏',
             await cdp.evaluate(
                 `!!document.querySelector('.gear-editor .upload-preview.empty') &&
-                document.querySelector('.ocr').classList.contains('ocr-wide')`,
+                ${sideBySide}`,
             ),
         );
         await ui.clickLabel('编辑耳饰的装备');
@@ -62,7 +69,7 @@ export async function batch(ctx, tools) {
             await cdp.evaluate(
                 `document.querySelector('.gear-editor .upload-preview img').alt.includes('明月珰') &&
                 document.querySelector('.gear-editor .gear-name-input').value === '明月珰' &&
-                document.querySelector('.ocr').classList.contains('ocr-wide')`,
+                ${sideBySide}`,
             ),
         );
         t.check(

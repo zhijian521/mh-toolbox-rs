@@ -90,25 +90,36 @@ const size = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
 
 function renderAccounts() {
     const filter = $('filter').value.trim().toLowerCase();
-    const rows = overview.accounts.filter((account) => account.name.includes(filter)).map((account) => {
-        const row = element('tr');
-        const selected = ledger?.account.id === account.id;
-        row.classList.toggle('selected', selected);
-        const label = element('td');
-        const select = action(account.name, (event) => {
-            const preserveFocus = event.detail === 0;
-            void run(async () => {
-                await openAccount(account.id);
-                if (preserveFocus) $('accounts').querySelector('button[aria-pressed="true"]')?.focus();
-            });
-        }, 'quiet');
-        select.setAttribute('aria-pressed', String(selected));
-        label.append(select);
-        if (account.admin) label.append(element('small', '管理员'));
-        row.append(label, element('td', account.devices), element('td', account.head || '—'),
-            element('td', account.updatedAt === null ? '—' : date.format(account.updatedAt)));
-        return row;
-    });
+    const rows = overview.accounts
+        .filter((account) => account.name.includes(filter))
+        .map((account) => {
+            const row = element('tr');
+            const selected = ledger?.account.id === account.id;
+            row.classList.toggle('selected', selected);
+            const label = element('td');
+            const select = action(
+                account.name,
+                (event) => {
+                    const preserveFocus = event.detail === 0;
+                    void run(async () => {
+                        await openAccount(account.id);
+                        if (preserveFocus)
+                            $('accounts').querySelector('button[aria-pressed="true"]')?.focus();
+                    });
+                },
+                'quiet',
+            );
+            select.setAttribute('aria-pressed', String(selected));
+            label.append(select);
+            if (account.admin) label.append(element('small', '管理员'));
+            row.append(
+                label,
+                element('td', account.devices),
+                element('td', account.head || '—'),
+                element('td', account.updatedAt === null ? '—' : date.format(account.updatedAt)),
+            );
+            return row;
+        });
     if (!rows.length) {
         const row = element('tr');
         const empty = element('td', '没有匹配的用户', 'muted');
@@ -132,9 +143,15 @@ function renderLedger() {
         const info = element('div');
         const { characters, accounts, income, goals, warehouse } = version.counts;
         const current = version.number === ledger.account.head ? ' · 当前' : '';
-        info.append(element('strong', `版本 ${version.number}${current}`),
+        info.append(
+            element('strong', `版本 ${version.number}${current}`),
             element('small', date.format(version.createdAt), 'muted'),
-            element('small', `${characters} 个角色 · ${accounts} 笔账目 · ${income} 条收益 · ${goals} 个目标 · ${warehouse} 件库存`, 'muted'));
+            element(
+                'small',
+                `${characters} 个角色 · ${accounts} 笔账目 · ${income} 条收益 · ${goals} 个目标 · ${warehouse} 件库存`,
+                'muted',
+            ),
+        );
         const buttons = element('div', undefined, 'actions');
         const base = `${api}/users/${ledger.account.id}/snapshots/${version.number}`;
         const view = element('a', '查看', 'link');
@@ -171,16 +188,29 @@ async function refresh() {
     const invites = overview.invites.map((item) => {
         const row = element('li');
         const info = element('div');
-        info.append(element('code', item.id.slice(0, 8)), element('small', `有效至 ${date.format(item.expiresAt)}`, 'muted'));
-        row.append(info, action('撤销', () => void run(async () => {
-            await request(`/invites/${item.id}`, { method: 'DELETE' });
-            await refresh();
-            notice('邀请码已撤销。');
-        })));
+        info.append(
+            element('code', item.id.slice(0, 8)),
+            element('small', `有效至 ${date.format(item.expiresAt)}`, 'muted'),
+        );
+        row.append(
+            info,
+            action(
+                '撤销',
+                () =>
+                    void run(async () => {
+                        await request(`/invites/${item.id}`, { method: 'DELETE' });
+                        await refresh();
+                        notice('邀请码已撤销。');
+                    }),
+            ),
+        );
         return row;
     });
-    $('invites').replaceChildren(...(invites.length ? invites : [element('li', '暂时没有未使用的邀请码。', 'muted')]));
-    if (ledger && overview.accounts.some(({ id }) => id === ledger.account.id)) await openAccount(ledger.account.id);
+    $('invites').replaceChildren(
+        ...(invites.length ? invites : [element('li', '暂时没有未使用的邀请码。', 'muted')]),
+    );
+    if (ledger && overview.accounts.some(({ id }) => id === ledger.account.id))
+        await openAccount(ledger.account.id);
     else {
         ledger = undefined;
         renderAccounts();
@@ -197,16 +227,25 @@ $('login-form').addEventListener('submit', (event) => {
         const form = event.currentTarget;
         const values = new FormData(form);
         form.elements.password.value = '';
-        await post('/login', { username: values.get('username').trim(), password: values.get('password') });
+        await post('/login', {
+            username: values.get('username').trim(),
+            password: values.get('password'),
+        });
         await refresh();
     });
 });
-$('logout').addEventListener('click', () => void run(async () => {
-    await post('/logout');
-    loggedOut();
-}));
+$('logout').addEventListener(
+    'click',
+    () =>
+        void run(async () => {
+            await post('/logout');
+            loggedOut();
+        }),
+);
 $('refresh').addEventListener('click', () => void run(refresh));
-$('filter').addEventListener('input', () => { if (overview) renderAccounts(); });
+$('filter').addEventListener('input', () => {
+    if (overview) renderAccounts();
+});
 $('invite-form').addEventListener('submit', (event) => {
     event.preventDefault();
     void run(async () => {
@@ -216,14 +255,23 @@ $('invite-form').addEventListener('submit', (event) => {
         notice('邀请码已生成，请复制并妥善发送。');
     });
 });
-$('copy').addEventListener('click', () => void run(async () => {
-    if (!issued.length) return;
-    await navigator.clipboard.writeText($('codes').value);
-    notice('已复制本批邀请码。');
-}));
-$('clear-codes').addEventListener('click', () => { issued = []; renderIssued(); });
+$('copy').addEventListener(
+    'click',
+    () =>
+        void run(async () => {
+            if (!issued.length) return;
+            await navigator.clipboard.writeText($('codes').value);
+            notice('已复制本批邀请码。');
+        }),
+);
+$('clear-codes').addEventListener('click', () => {
+    issued = [];
+    renderIssued();
+});
 
-$('choose-file').addEventListener('click', () => { if (!busy && ledger) $('file').click(); });
+$('choose-file').addEventListener('click', () => {
+    if (!busy && ledger) $('file').click();
+});
 $('file').addEventListener('change', (event) => {
     const file = event.target.files[0];
     event.target.value = '';
@@ -236,18 +284,23 @@ $('file').addEventListener('change', (event) => {
     const base = ledger.versions[0]?.tag ?? 'empty';
     pendingImport = { id, file, base };
     const current = head ? `当前版本 ${head}` : '当前没有云端账本';
-    $('confirm-text').textContent = `把「${file.name}」写入 ${name} 的云端账本？${current}。导入会更新云端，用户可在客户端手动拉取。`;
+    $('confirm-text').textContent =
+        `把「${file.name}」写入 ${name} 的云端账本？${current}。导入会更新云端，用户可在客户端手动拉取。`;
     $('confirm').showModal();
 });
 $('cancel-import').addEventListener('click', () => $('confirm').close());
-$('confirm').addEventListener('close', () => { pendingImport = undefined; });
+$('confirm').addEventListener('close', () => {
+    pendingImport = undefined;
+});
 $('confirm-import').addEventListener('click', () => {
     if (!pendingImport) return;
     const { id, file, base } = pendingImport;
     $('confirm').close();
     void run(async () => {
         const { version } = await request(`/users/${id}/snapshots`, {
-            method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Sync-Base': base }, body: file,
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', 'X-Sync-Base': base },
+            body: file,
         });
         await refresh();
         notice(`导入完成，当前为云端版本 ${version.number}。`);
@@ -262,7 +315,8 @@ const copyReset = $('copy-reset-password');
 
 $('reset-user-password').addEventListener('click', () => {
     if (busy || !ledger || ledger.account.admin) return;
-    $('password-reset-message').textContent = `为「${ledger.account.name}」生成新密码？该用户的所有同步设备都会退出登录。`;
+    $('password-reset-message').textContent =
+        `为「${ledger.account.name}」生成新密码？该用户的所有同步设备都会退出登录。`;
     $('password-reset-result').hidden = true;
     resetValue.value = '';
     cancelReset.textContent = '取消';
@@ -274,7 +328,9 @@ cancelReset.addEventListener('click', () => passwordReset.close());
 passwordReset.addEventListener('cancel', (event) => {
     if (busy) event.preventDefault();
 });
-passwordReset.addEventListener('close', () => { resetValue.value = ''; });
+passwordReset.addEventListener('close', () => {
+    resetValue.value = '';
+});
 confirmReset.addEventListener('click', () => {
     if (!ledger || busy) return;
     const { id, name } = ledger.account;
@@ -284,7 +340,8 @@ confirmReset.addEventListener('click', () => {
         try {
             const { password } = await request(`/users/${id}/password`, { method: 'POST' });
             $('password-reset-message').textContent = `「${name}」的密码已重置。`;
-            $('password-reset-status').textContent = '关闭后将无法再次查看，请复制后私下发给该用户。';
+            $('password-reset-status').textContent =
+                '关闭后将无法再次查看，请复制后私下发给该用户。';
             resetValue.value = password;
             $('password-reset-result').hidden = false;
             cancelReset.textContent = '完成';

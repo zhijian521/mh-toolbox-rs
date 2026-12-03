@@ -132,6 +132,7 @@ export async function draft(ctx, tools) {
         await ui.clickText('.modal-panel button', '取消', { exact: true });
         await ui.waitFor(`!!document.querySelector('[aria-label="继续编辑"]')`);
         await ui.clickLabel('继续编辑');
+        await ui.waitFor(`!document.querySelector('[aria-label="继续编辑"]')`);
         t.check(
             '取消放弃后保留截图和补录草稿',
             await cdp.evaluate(

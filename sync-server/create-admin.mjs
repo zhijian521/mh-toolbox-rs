@@ -13,7 +13,12 @@ async function run() {
             callback();
         },
     });
-    const terminal = createInterface({ input: process.stdin, output, terminal: true, historySize: 0 });
+    const terminal = createInterface({
+        input: process.stdin,
+        output,
+        terminal: true,
+        historySize: 0,
+    });
     async function askPassword(prompt) {
         process.stdout.write(prompt);
         hidden = true;
@@ -26,9 +31,12 @@ async function run() {
     }
 
     try {
-        const username = (await terminal.question(resetting ? '新的管理员用户名：' : '管理员用户名：')).trim();
+        const username = (
+            await terminal.question(resetting ? '新的管理员用户名：' : '管理员用户名：')
+        ).trim();
         const password = await askPassword(resetting ? '新的管理员密码：' : '管理员密码：');
-        if (password !== await askPassword('再次输入密码：')) throw new ApiError(400, '两次密码不一致');
+        if (password !== (await askPassword('再次输入密码：')))
+            throw new ApiError(400, '两次密码不一致');
         const db = openDatabase();
         try {
             const save = resetting ? resetAdmin : createAdmin;
@@ -45,6 +53,8 @@ async function run() {
 try {
     await run();
 } catch (error) {
-    console.error(error instanceof ApiError ? error.message : '无法更新管理员凭据，请检查数据目录权限');
+    console.error(
+        error instanceof ApiError ? error.message : '无法更新管理员凭据，请检查数据目录权限',
+    );
     process.exitCode = 1;
 }

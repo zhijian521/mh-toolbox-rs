@@ -58,6 +58,7 @@ export default async function run(ctx) {
             original = await cdp.evaluate(`(async () => {
                 const { commands } = await import('/src/services/bindings.ts');
                 const income = await commands.incomeLoad();
+                const prices = await commands.pricesLoad();
                 const accounts = await commands.accountLoad();
                 const goals = await commands.goalsLoad();
                 const today = (await import('/src/services/format.ts')).todayText();
@@ -65,7 +66,7 @@ export default async function run(ctx) {
                 await commands.incomeSave({ entries: [...income.entries, entry], prices: [{ itemId: 9, price: 46000 }, ...income.prices.filter((one) => one.itemId !== 9)] });
                 await commands.accountSave([...accounts, { id: 'e2e-backup-account', date: today, characterId: '', kind: 'expense', currency: 'rmb', category: '点卡充值', channel: '官方充值', amount: 30, note: 'E2E备份账号', createdAt: Date.now() }]);
                 await commands.goalsSave([...goals, { id: 'e2e-backup-goal', kind: 'money', title: 'E2E备份目标', members: [{ id: 'e2e-member', name: 'E2E成员' }], target: 10, unit: '万', tracking: null, deadline: '', note: '备份往返', logs: [{ id: 'e2e-backup-log', date: today, delta: 2, note: 'E2E目标流水', createdAt: Date.now() }], createdAt: Date.now() }]);
-                return { income, accounts, goals };
+                return { income, prices, accounts, goals };
             })()`);
             await ui.reload();
             t.pass('非空夹具已通过真实 IPC 写库并重载');
@@ -318,17 +319,21 @@ export default async function run(ctx) {
             }
         });
 
-        await t.step('移除本节夹具，恢复原收益、账号与目标', async () => {
+        await t.step('移除本节夹具，恢复原收益、物价、账号与目标', async () => {
             if (!original) throw new Error('没有取得夹具前的数据');
             await cdp.evaluate(`(async () => {
                 const { commands } = await import('/src/services/bindings.ts');
                 const original = ${JSON.stringify(original)};
                 await commands.incomeSave(original.income);
+                await commands.pricesSave(original.prices);
                 await commands.accountSave(original.accounts);
                 await commands.goalsSave(original.goals);
             })()`);
             await ui.reload();
-            t.pass('本节夹具已移除');
+            t.check(
+                '本节夹具及联动产生的物价已移除',
+                (await counts()).prices === original.prices.length,
+            );
         });
 
         /* 钩子文件正常已被消费掉；失败路径上会留一份，留着它会让**下一次**导出自动跳到

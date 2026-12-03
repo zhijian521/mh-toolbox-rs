@@ -144,6 +144,7 @@ function commit() {
 }
 .time-control.is-glass {
     font-size: var(--fs-xl);
+    line-height: 1.2;
     font-variant-numeric: tabular-nums;
 }
 .time-control.is-glass .time-input {

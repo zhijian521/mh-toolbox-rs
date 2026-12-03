@@ -7,7 +7,7 @@ const props = defineProps<{
     bottom?: boolean;
     centered?: boolean;
     noDismiss?: boolean;
-    /** 由调用方决定是否关闭，避免底部面板先退场再询问。 */
+    /** 遮罩、Esc 和下拉都交给调用方处理，可以退回上一级或确认草稿。 */
     guardDismiss?: boolean;
     fallbackFocus?: () => HTMLElement | null | undefined;
     lazy?: boolean;
@@ -21,6 +21,7 @@ const sheet = ref<{ el: HTMLElement | null } | null>(null);
 const leavingContent = ref(false);
 const backdropPress = ref(false);
 let returnFocus: HTMLElement | undefined;
+let restoringSheet = false;
 
 // 每次打开时选取呈现方式，调整窗口大小不会卸载正在编辑的表单。
 watch(
@@ -84,13 +85,19 @@ function dismiss() {
 }
 
 async function onSheetOpenChange(open: boolean) {
-    if (!props.open) return;
+    if (!props.open || restoringSheet) return;
     const host = sheet.value?.el;
     // 内层浮层也会冒泡 toggle，只有 sheet 自身改变时才响应。
     if (!host || host.hasAttribute('open') !== open) return;
     if (open) {
         emit('update:open', true);
         return;
+    }
+    if (props.guardDismiss) {
+        // 下拉已触发组件关闭。在交给调用方前恢复打开态，以便后续切页或弹出确认框时正确聚焦。
+        restoringSheet = true;
+        host.setAttribute('open', '');
+        restoringSheet = false;
     }
     dismiss();
     await nextTick();
@@ -102,19 +109,17 @@ async function onSheetOpenChange(open: boolean) {
 function onSheetScrim(event: MouseEvent) {
     if (!props.guardDismiss) return;
     const scrim = sheet.value?.el?.shadowRoot?.querySelector('[part~="scrim"]');
-    if (scrim && event.composedPath().includes(scrim)) dismiss();
+    if (!scrim || !event.composedPath().includes(scrim)) return;
+    event.stopPropagation();
+    dismiss();
 }
 
 function onSheetKeydown(event: KeyboardEvent) {
-    if (
-        !props.guardDismiss ||
-        event.defaultPrevented ||
-        event.isComposing ||
-        event.key !== 'Escape'
-    )
-        return;
+    if (!props.guardDismiss || event.key !== 'Escape') return;
+    // 保留内部菜单和输入法已处理的 Escape，同时挡住组件自己的关闭监听。
+    event.stopImmediatePropagation();
+    if (event.defaultPrevented || event.isComposing) return;
     event.preventDefault();
-    event.stopPropagation();
     dismiss();
 }
 </script>
@@ -136,7 +141,7 @@ function onSheetKeydown(event: KeyboardEvent) {
         ref="sheet"
         :open="open"
         :detents="detents"
-        :no-dismiss="noDismiss || guardDismiss"
+        :no-dismiss="noDismiss"
         :aria-label="label"
         modal
         @click.capture="onSheetScrim"

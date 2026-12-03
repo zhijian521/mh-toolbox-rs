@@ -148,7 +148,7 @@ export async function attributes(ctx) {
         );
         await ui.clickText('.ocr-tabs button', '属性', { exact: true });
         const complaint = await cdp.evaluate(
-            `document.querySelector('.ocr-standard .upload-error')?.textContent.trim() ?? ''`,
+            `document.querySelector('.ocr-standard .upload-left > [role=alert]')?.textContent.trim() ?? ''`,
         );
         t.check('识别没报错', complaint === '', complaint);
 

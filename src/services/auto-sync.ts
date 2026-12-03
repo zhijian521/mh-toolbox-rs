@@ -58,9 +58,10 @@ function setResult(result: AutomaticSyncResult, revision: number) {
     if (result.status === 'uploaded' || result.status === 'downloaded') {
         const { receipt } = result;
         const text = result.status === 'uploaded' ? '已自动上传云端' : '启动时已自动拉取云端';
-        const backup = result.status === 'downloaded'
-            ? `，替换前已备份到 ${result.receipt.result.backupPath}`
-            : '';
+        const backup =
+            result.status === 'downloaded'
+                ? `，替换前已备份到 ${result.receipt.result.backupPath}`
+                : '';
         const truncated = result.status === 'downloaded' && result.receipt.result.truncated;
         message.value = [
             `${text}版本 ${receipt.version.number}${backup}。`,

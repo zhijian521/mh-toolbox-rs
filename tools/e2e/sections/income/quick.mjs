@@ -9,6 +9,7 @@ export default async function runQuick(ctx, tools) {
 
     const QUICK = '60武器';
     let before = null;
+    let originalMarketCard;
 
     await t.step('记录测试前的今日笔数', async () => {
         before = await todayCount();
@@ -179,6 +180,10 @@ export default async function runQuick(ctx, tools) {
     });
 
     await t.step(`点「${QUICK}」记一笔（没定价会先问单价）`, async () => {
+        originalMarketCard = await cdp.evaluate(`(async () => {
+            const { commands } = await ${importLoaded('/src/services/bindings.ts')};
+            return (await commands.pricesLoad()).find((card) => card.name === ${JSON.stringify(QUICK)}) ?? null;
+        })()`);
         const label = await cdp.evaluate(`(() => {
                 const el = [...document.querySelectorAll('[aria-label]')]
                     .find((e) => e.getAttribute('aria-label').startsWith(${JSON.stringify(`${QUICK}，`)}));
@@ -556,6 +561,25 @@ export default async function runQuick(ctx, tools) {
                 return el?.getAttribute('aria-label') ?? '';
             })()`);
         t.check('单价已清回「未设价」', label.includes('未设价'), label);
+
+        // 固定单价同时写入物价。清除速记单价后，单独还原该物品原有的价格历史。
+        await cdp.evaluate(`(async () => {
+            const { commands } = await ${importLoaded('/src/services/bindings.ts')};
+            const { useIncome } = await ${importLoaded('/src/views/income/income-store.ts')};
+            if (!await useIncome().flush()) throw new Error('临时速记单价没有清除');
+            const cards = (await commands.pricesLoad()).filter((card) => card.name !== ${JSON.stringify(QUICK)});
+            const original = ${JSON.stringify(originalMarketCard)};
+            await commands.pricesSave(original ? [...cards, original] : cards);
+        })()`);
+        await ui.reload();
+        t.check(
+            '固定价联动物价恢复到测试前',
+            await cdp.evaluate(`(async () => {
+            const { commands } = await ${importLoaded('/src/services/bindings.ts')};
+            const restored = (await commands.pricesLoad()).find((card) => card.name === ${JSON.stringify(QUICK)}) ?? null;
+            return JSON.stringify(restored) === JSON.stringify(${JSON.stringify(originalMarketCard)});
+        })()`),
+        );
     });
 
     return { QUICK, before };

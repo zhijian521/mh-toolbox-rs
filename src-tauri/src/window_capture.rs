@@ -83,11 +83,9 @@ impl WindowCapture {
         unsafe { RoInitialize(RO_INIT_MULTITHREADED) }
             .map_err(|e| format!("初始化窗口捕获失败：{e}"))?;
         let apartment = Apartment;
-        let interop: IGraphicsCaptureItemInterop = windows::core::factory::<
-            GraphicsCaptureItem,
-            IGraphicsCaptureItemInterop,
-        >()
-        .map_err(|e| format!("获取 Windows 窗口捕获接口失败：{e}"))?;
+        let interop: IGraphicsCaptureItemInterop =
+            windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()
+                .map_err(|e| format!("获取 Windows 窗口捕获接口失败：{e}"))?;
         let target =
             compatible_target(unsafe { interop.CreateForWindow::<GraphicsCaptureItem>(hwnd) })?;
         drop(interop);

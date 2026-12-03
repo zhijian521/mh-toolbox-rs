@@ -562,6 +562,7 @@ export async function pets(ctx) {
         await cdp.key('Escape');
         await ui.waitFor(`!!document.querySelector('[aria-label="继续编辑"]')`);
         await ui.clickLabel('继续编辑');
+        await ui.waitFor(`!document.querySelector('[aria-label="继续编辑"]')`);
         t.check(
             '继续编辑保留详情中的成长草稿',
             await cdp.evaluate(

@@ -69,7 +69,9 @@ enum Operation {
         version: u64,
     },
     CreateInvite,
-    RevokeInvite { id: String },
+    RevokeInvite {
+        id: String,
+    },
 }
 
 #[derive(Deserialize)]
@@ -159,7 +161,9 @@ impl Snapshot {
 
     fn read(app: &AppHandle) -> Result<(BackupFile, Self), String> {
         let conn = store::open(app)?;
-        let tx = conn.unchecked_transaction().map_err(|error| error.to_string())?;
+        let tx = conn
+            .unchecked_transaction()
+            .map_err(|error| error.to_string())?;
         let mut file = store::read_backup(&tx)?;
         let replacement = store::local_replacement(&tx)?;
         tx.commit().map_err(|error| error.to_string())?;
@@ -172,7 +176,11 @@ impl Snapshot {
     }
 
     fn automatic_paused(&self, current: &Session) -> bool {
-        self.replacement.as_ref() != current.baseline.as_ref().and_then(|base| base.replacement.as_ref())
+        self.replacement.as_ref()
+            != current
+                .baseline
+                .as_ref()
+                .and_then(|base| base.replacement.as_ref())
     }
 
     fn check(&self, expected: &str) -> Result<(), String> {
@@ -219,9 +227,9 @@ fn valid_id(value: &str) -> bool {
 
 fn valid_token(value: &str) -> bool {
     value.len() == 43
-        && value.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_'
-        })
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
 }
 
 struct Api {
@@ -295,9 +303,14 @@ impl Api {
                 429 => "服务器正忙，请稍后重试",
                 507 => "服务器账本容量已满",
                 _ => "同步服务器暂不可用，请检查服务配置",
-            }.into());
+            }
+            .into());
         }
-        response.body_mut().with_config().limit(limit).read_to_vec()
+        response
+            .body_mut()
+            .with_config()
+            .limit(limit)
+            .read_to_vec()
             .map_err(|_| "同步响应过大或未完整接收".into())
     }
 
@@ -314,7 +327,8 @@ impl Api {
     }
 
     fn state(&self, session: &Session) -> Result<RemoteState, String> {
-        let state: RemoteState = self.json("GET", "/v1/state", Some(&session.token), vec![], None)?;
+        let state: RemoteState =
+            self.json("GET", "/v1/state", Some(&session.token), vec![], None)?;
         if state.username != session.username {
             return Err("云端会话账号与本机同步账号不一致，请重新登录".into());
         }
@@ -332,7 +346,10 @@ impl Api {
         )?;
         let mut decoder = GzDecoder::new(blob.as_slice());
         let mut bytes = Vec::new();
-        decoder.by_ref().take(MAX_SNAPSHOT as u64 + 1).read_to_end(&mut bytes)
+        decoder
+            .by_ref()
+            .take(MAX_SNAPSHOT as u64 + 1)
+            .read_to_end(&mut bytes)
             .map_err(|_| "无法解压云端账本")?;
         if bytes.len() > MAX_SNAPSHOT
             || !decoder.into_inner().is_empty()
@@ -340,7 +357,8 @@ impl Api {
         {
             return Err("云端账本校验失败，未替换本机账本".into());
         }
-        let file: BackupFile = serde_json::from_slice(&bytes).map_err(|_| "云端账本格式无法读取")?;
+        let file: BackupFile =
+            serde_json::from_slice(&bytes).map_err(|_| "云端账本格式无法读取")?;
         if file.format != backup::FORMAT || file.app != backup::APP_TAG || file.exported_at != 0 {
             return Err("云端账本格式不受支持，请检查两台电脑的应用版本".into());
         }
@@ -374,7 +392,9 @@ fn login(
         (false, false) => "/v1/login",
         (true, true) => return Err("请先注册账号，再恢复设备登录".into()),
     };
-    let body = encode(json!({ "username": username, "password": password, "invite": invite, "device": device }))?;
+    let body = encode(
+        json!({ "username": username, "password": password, "invite": invite, "device": device }),
+    )?;
     let auth: Auth = match api.json("POST", path, None, body, None) {
         Ok(auth) => auth,
         Err(error) if error == DEVICE_LIMIT => return Ok(json!({"status": "deviceLimit"})),
@@ -383,7 +403,12 @@ fn login(
     if !valid_token(&auth.token) || !valid_id(&auth.account) {
         return Err("同步服务器返回的登录凭据无效".into());
     }
-    let current = Session { server, username, token: auth.token, baseline: None };
+    let current = Session {
+        server,
+        username,
+        token: auth.token,
+        baseline: None,
+    };
     if let Err(error) = session::save(&current) {
         let _ = api.json::<Value>("POST", "/v1/logout", Some(&current.token), vec![], None);
         return Err(error);
@@ -397,7 +422,11 @@ fn record_baseline(
     local: String,
     replacement: Option<String>,
 ) -> Option<String> {
-    current.baseline = Some(Baseline { head: version.tag.clone(), local, replacement });
+    current.baseline = Some(Baseline {
+        head: version.tag.clone(),
+        local,
+        replacement,
+    });
     session::save(current).err()
 }
 
@@ -409,7 +438,11 @@ fn check_head(state: &RemoteState, expected: &str) -> Result<(), String> {
 }
 
 fn relation(current: &Session, state: &RemoteState, local: &Snapshot) -> &'static str {
-    if state.versions.first().is_some_and(|entry| entry.digest == local.digest) {
+    if state
+        .versions
+        .first()
+        .is_some_and(|entry| entry.digest == local.digest)
+    {
         return "aligned";
     }
     if let Some(base) = &current.baseline {
@@ -420,12 +453,25 @@ fn relation(current: &Session, state: &RemoteState, local: &Snapshot) -> &'stati
             (false, false) => "conflict",
         };
     }
-    if state.versions.is_empty() { "empty" } else { "unlinked" }
+    if state.versions.is_empty() {
+        "empty"
+    } else {
+        "unlinked"
+    }
 }
 
-fn upload(api: &Api, current: &mut Session, snapshot: Snapshot, head: &str) -> Result<Value, String> {
+fn upload(
+    api: &Api,
+    current: &mut Session,
+    snapshot: Snapshot,
+    head: &str,
+) -> Result<Value, String> {
     let version: Version = api.json(
-        "PUT", "/v1/snapshot", Some(&current.token), snapshot.gzip()?, Some(head),
+        "PUT",
+        "/v1/snapshot",
+        Some(&current.token),
+        snapshot.gzip()?,
+        Some(head),
     )?;
     if version.digest != snapshot.digest {
         return Err("云端上传回执校验失败，请刷新状态确认版本".into());
@@ -453,9 +499,8 @@ fn download(
         }
         Snapshot::new(&mut store::read_backup(conn)?, replacement)?.check(&local.digest)
     };
-    let (result, local_digest) = backup::replace_backup_guarded(
-        app, file, false, Some(&guard), Snapshot::applied_digest,
-    )?;
+    let (result, local_digest) =
+        backup::replace_backup_guarded(app, file, false, Some(&guard), Snapshot::applied_digest)?;
     let warning = record_baseline(current, version, local_digest, local.replacement.clone());
     Ok(json!({"result": result, "version": version, "warning": warning}))
 }
@@ -506,19 +551,27 @@ fn automatic(
         }
         AutoAction::Skip(status) => {
             // 首次对比时若两份内容完全相同，可以安全建立基线。
-            let warning = state.versions.first()
+            let warning = state
+                .versions
+                .first()
                 .filter(|version| !snapshot.active && version.digest == snapshot.digest)
-                .filter(|version| !current.baseline.as_ref().is_some_and(|base| {
-                    base.head == version.tag && base.local == snapshot.digest
-                }))
-                .and_then(|version| record_baseline(current, version, snapshot.digest, snapshot.replacement));
+                .filter(|version| {
+                    !current.baseline.as_ref().is_some_and(|base| {
+                        base.head == version.tag && base.local == snapshot.digest
+                    })
+                })
+                .and_then(|version| {
+                    record_baseline(current, version, snapshot.digest, snapshot.replacement)
+                });
             Ok(json!({"status": status, "warning": warning}))
         }
     }
 }
 
 fn sync(app: &AppHandle, operation: Operation) -> Result<Value, String> {
-    let _guard = SYNC_OPERATION.try_lock().map_err(|_| "已有同步操作进行中，请稍候")?;
+    let _guard = SYNC_OPERATION
+        .try_lock()
+        .map_err(|_| "已有同步操作进行中，请稍候")?;
     if matches!(operation, Operation::Forget) {
         session::clear()?;
         return Ok(Value::Null);
@@ -532,8 +585,22 @@ fn sync(app: &AppHandle, operation: Operation) -> Result<Value, String> {
         return Ok(json!({"configured": server.is_some(), "connection": connection}));
     }
     let server = server.ok_or(SERVER_UNAVAILABLE)?;
-    if let Operation::Login { username, password, device, invite, replace_old_devices } = operation {
-        return login(server, username, password, device, invite, replace_old_devices);
+    if let Operation::Login {
+        username,
+        password,
+        device,
+        invite,
+        replace_old_devices,
+    } = operation
+    {
+        return login(
+            server,
+            username,
+            password,
+            device,
+            invite,
+            replace_old_devices,
+        );
     }
     let mut current = session_at(&server)?.ok_or("请先登录在线同步")?;
     // 启动时云端不可达应尽快回到本地账本，自动上传使用正常传输超时。
@@ -550,13 +617,15 @@ fn sync(app: &AppHandle, operation: Operation) -> Result<Value, String> {
         Operation::State => {
             let state = api.state(&current)?;
             let (_, local) = Snapshot::read(app)?;
-            Ok(json!({"remote": state, "head": state.head(), "relation": relation(&current, &state, &local),
+            Ok(
+                json!({"remote": state, "head": state.head(), "relation": relation(&current, &state, &local),
                 "automaticPaused": local.automatic_paused(&current),
-                "local": {"digest": local.digest, "counts": local.counts, "active": local.active}}))
+                "local": {"digest": local.digest, "counts": local.counts, "active": local.active}}),
+            )
         }
-        Operation::Automatic { username, startup, .. } => {
-            automatic(app, &api, &mut current, &username, startup)
-        }
+        Operation::Automatic {
+            username, startup, ..
+        } => automatic(app, &api, &mut current, &username, startup),
         Operation::Upload { local, head } => {
             let (file, snapshot) = Snapshot::read(app)?;
             backup::validate_sync_file(&file)?;
@@ -604,14 +673,23 @@ mod tests {
         assert_eq!(auto_action("local", false, false), AutoAction::Upload);
         assert_eq!(auto_action("empty", false, false), AutoAction::Upload);
         assert_eq!(auto_action("cloud", false, true), AutoAction::Download);
-        assert_eq!(auto_action("cloud", false, false), AutoAction::Skip("cloud"));
+        assert_eq!(
+            auto_action("cloud", false, false),
+            AutoAction::Skip("cloud")
+        );
         assert_eq!(auto_action("local", false, true), AutoAction::Skip("local"));
         for startup in [false, true] {
             for relation in ["conflict", "unlinked", "aligned"] {
-                assert_eq!(auto_action(relation, false, startup), AutoAction::Skip(relation));
+                assert_eq!(
+                    auto_action(relation, false, startup),
+                    AutoAction::Skip(relation)
+                );
             }
             for relation in ["local", "empty", "cloud"] {
-                assert_eq!(auto_action(relation, true, startup), AutoAction::Skip("active"));
+                assert_eq!(
+                    auto_action(relation, true, startup),
+                    AutoAction::Skip("active")
+                );
             }
         }
     }
@@ -625,7 +703,8 @@ mod tests {
         let mut current: Session = serde_json::from_value(json!({
             "server": "https://example.test", "username": "fixture", "token": "fixture",
             "baseline": { "head": "fixture", "local": &original.digest },
-        })).unwrap();
+        }))
+        .unwrap();
         assert!(!original.automatic_paused(&current));
 
         store::mark_local_replacement(&conn).unwrap();
@@ -650,7 +729,8 @@ mod tests {
                     {"id": "a", "date": "2026-12-03", "price": 200, "note": "", "createdAt": 2},
                 ],
             }],
-        })).unwrap();
+        }))
+        .unwrap();
         let snapshot = Snapshot::new(&mut file, None).unwrap();
         let transferred: BackupFile = serde_json::from_slice(&snapshot.bytes).unwrap();
         assert_eq!(transferred.exported_at, 0);
@@ -668,7 +748,11 @@ mod tests {
         let raw = serde_json::to_vec_pretty(&file).unwrap();
         let transferred = serde_json::from_slice(&raw).unwrap();
         let (_, baseline) = store::replace_backup_guarded(
-            &mut conn, transferred, false, None, Snapshot::applied_digest,
+            &mut conn,
+            transferred,
+            false,
+            None,
+            Snapshot::applied_digest,
         )
         .unwrap();
         let mut applied = store::backup(&conn).unwrap();

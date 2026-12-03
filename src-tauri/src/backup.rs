@@ -865,7 +865,9 @@ fn read_backup(path: &Path) -> Result<BackupFile, String> {
 fn write_to<T: Serialize>(path: &Path, file: &T) -> Result<(), String> {
     static NEXT_TEMP: AtomicUsize = AtomicUsize::new(0);
     let suffix = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
-    let tmp = path.with_added_extension(format!("{}-{suffix}.tmp", std::process::id()));
+    let mut tmp = path.as_os_str().to_os_string();
+    tmp.push(format!(".{}-{suffix}.tmp", std::process::id()));
+    let tmp = PathBuf::from(tmp);
     let result = (|| -> std::io::Result<()> {
         let mut output = BufWriter::new(std::fs::File::create(&tmp)?);
         serde_json::to_writer_pretty(&mut output, file).map_err(std::io::Error::other)?;

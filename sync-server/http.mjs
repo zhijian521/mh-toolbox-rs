@@ -3,7 +3,11 @@ import { requireCondition } from './storage.mjs';
 
 export async function readBody(request, maximum) {
     const length = Number(request.headers['content-length']);
-    requireCondition(Number.isSafeInteger(length) && length > 0 && length <= maximum, 413, '请求内容超过上限或为空');
+    requireCondition(
+        Number.isSafeInteger(length) && length > 0 && length <= maximum,
+        413,
+        '请求内容超过上限或为空',
+    );
     const body = Buffer.allocUnsafe(length);
     let size = 0;
     for await (const chunk of request) {

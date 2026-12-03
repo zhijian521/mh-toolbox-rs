@@ -102,10 +102,42 @@ export default async function run(ctx) {
         });
 
         const shortcutPreference = await cdp.evaluate("localStorage.getItem('mh-home-shortcuts')");
+        const rosterModule = importLoaded('/src/views/characters/roster.ts');
+        const incomeModule = importLoaded('/src/views/income/income-store.ts');
+        let fixture = null;
         try {
             // 入口允许用户隐藏和排序；仅此节临时使用默认配置，结束后恢复本机偏好。
             await cdp.evaluate("localStorage.removeItem('mh-home-shortcuts')");
             await ui.reload();
+            await ui.gotoReady('总览');
+            fixture = await cdp.evaluate(`(async () => {
+                const { useRoster, emptyCharacter } = await ${rosterModule};
+                const { useIncome } = await ${incomeModule};
+                const roster = useRoster();
+                const income = useIncome();
+                const state = { characterId: '', incomeId: '' };
+                if (!roster.roster.value.length) {
+                    const character = { ...emptyCharacter(), name: 'E2E工作台角色', level: 69 };
+                    roster.add(character);
+                    if (!roster.roster.value.some(({ id }) => id === character.id)) {
+                        throw new Error('工作台烟测角色未添加');
+                    }
+                    state.characterId = character.id;
+                }
+                if (!document.querySelector('.trend-section .chart-column')) {
+                    const recorded = income.recordEntry({ item: 'E2E工作台收益', amount: 120000, characterIds: [] });
+                    if (!recorded.ok) throw new Error(recorded.error);
+                    state.incomeId = recorded.entries[0].id;
+                }
+                return state;
+            })()`);
+            if (
+                !(await ui.waitFor(
+                    `!!document.querySelector('.team-person') && !!document.querySelector('.trend-section .chart-column')`,
+                ))
+            ) {
+                throw new Error('工作台烟测的队伍或趋势数据未渲染');
+            }
             await t.step('工作台：周月概览、功能入口、养成目标、我的队伍和收益趋势', async () => {
                 await ui.gotoReady('总览');
                 const shape = await cdp.evaluate(`(() => ({
@@ -341,7 +373,10 @@ export default async function run(ctx) {
                 chart: document.querySelectorAll('.trend-section .trend').length,
                 chartPigment: (() => {
                     const swatch = document.querySelector('.trend-section .swatch');
-                    if (!swatch) return false;
+                    const series = document.querySelector('.trend-section .chart-series');
+                    if (!swatch || !series || swatch.style.backgroundColor !== series.style.getPropertyValue('--chart-color').trim()) {
+                        return false;
+                    }
                     const canvas = document.createElement('canvas');
                     canvas.width = canvas.height = 1;
                     const context = canvas.getContext('2d');
@@ -349,7 +384,8 @@ export default async function run(ctx) {
                     context.fillStyle = getComputedStyle(swatch).backgroundColor;
                     context.fillRect(0, 0, 1, 1);
                     const alpha = context.getImageData(0, 0, 1, 1).data[3] / 255;
-                    return Math.abs(alpha - 0.65) < 0.01;
+                    // 主题高光本身带透明度，叠加后有效 alpha 会略低于 65%。
+                    return alpha >= 0.53 && alpha <= 0.66;
                 })(),
                 raisedChart: (() => {
                     const section = document.querySelector('.trend-section');
@@ -466,7 +502,7 @@ export default async function run(ctx) {
                 );
                 t.check(
                     '我的队伍与角色名册一致，每个档案可定位',
-                    shape.chars === charsInDb &&
+                    shape.chars === charsInDb + Number(Boolean(fixture.characterId)) &&
                         shape.names.every((href) => href.includes('character=')),
                 );
                 t.check(
@@ -591,19 +627,29 @@ export default async function run(ctx) {
                     );
                 const waitForDrop = () =>
                     cdp.waitFor(
-                        "!document.querySelector('.shortcut-editor [data-dnd-dragging], .shortcut-editor [data-dnd-dropping]')",
+                        "!document.querySelector('.shortcut-editor.is-sorting, [data-dnd-dropping]')",
                     );
                 const dragFirstTileAfterSecond = async () => {
+                    const settled = await cdp.waitFor(`(() => {
+                        const editor = document.querySelector('.shortcut-editor');
+                        return editor && !editor.classList.contains('is-sorting') &&
+                            getComputedStyle(editor.closest('.modal-panel')).transform === 'none';
+                    })()`);
+                    if (!settled) throw new Error('快捷入口编辑器尚未就绪');
                     const before = await draftIds();
-                    const points = await cdp.evaluate(
-                        '(() => {' +
-                            'const list = document.querySelector(".selected-list"); list.scrollTop = 0;' +
-                            'const rows = list.querySelectorAll("li");' +
-                            'const source = rows[0].querySelector(".shortcut-name").getBoundingClientRect();' +
-                            'const target = rows[1].getBoundingClientRect();' +
-                            'return { x: source.left + source.width / 2, y: source.top + source.height / 2,' +
-                            'toX: target.left + target.width / 2, toY: target.top + target.height / 2 }; })()',
-                    );
+                    const points = await cdp.evaluate(`(async () => {
+                        const list = document.querySelector('.selected-list');
+                        list.scrollTop = 0;
+                        await new Promise(resolve => requestAnimationFrame(resolve));
+                        const [first, second] = list.querySelectorAll(':scope > li');
+                        const [source, target] = [first, second].map(tile =>
+                            tile.querySelector('.shortcut-name').getBoundingClientRect());
+                        const x = source.left + source.width / 2;
+                        const y = source.top + source.height / 2;
+                        const hit = first.contains(document.elementFromPoint(x, y));
+                        return { x, y, hit, toX: target.left + target.width / 2, toY: target.top + target.height / 2 };
+                    })()`);
+                    if (!points.hit) throw new Error('鼠标起点没有命中第一张常用功能卡片');
                     await cdp.send('Input.dispatchMouseEvent', {
                         type: 'mouseMoved',
                         x: points.x,
@@ -619,16 +665,18 @@ export default async function run(ctx) {
                     });
                     await cdp.send('Input.dispatchMouseEvent', {
                         type: 'mouseMoved',
-                        x: points.x + 9,
+                        x: points.x + 12,
                         y: points.y,
                         buttons: 1,
                     });
-                    await cdp.waitFor(
-                        "!!document.querySelector('.shortcut-editor [data-dnd-dragging]')",
-                    );
                     t.check(
-                        'dnd-kit 拿起条目后保留原位占位',
-                        await ui.exists('.selected-list [data-dnd-placeholder]'),
+                        'dnd-kit 拿起条目后保留列表占位',
+                        await cdp.waitFor(`(() => {
+                            const floating = document.querySelector('[data-dnd-dragging][data-shortcut-id]');
+                            const placeholder = document.querySelector('.selected-list [data-dnd-placeholder]');
+                            return floating?.dataset.shortcutId === ${JSON.stringify(before[0])} &&
+                                placeholder?.dataset.shortcutId === floating.dataset.shortcutId && placeholder.inert;
+                        })()`),
                     );
                     for (let step = 1; step <= 6; step++) {
                         await cdp.send('Input.dispatchMouseEvent', {
@@ -864,7 +912,7 @@ export default async function run(ctx) {
             });
 
             await t.step('首页快捷操作打开业务弹窗，关闭后不重复打开', async () => {
-                for (const prefix of ['记一笔：', '添加物价：', '补记在线：', '新增目标：']) {
+                for (const prefix of ['记一笔：', '添加物价：', '在线记录：', '新增目标：']) {
                     await ui.gotoReady('总览');
                     await ui.clickLabelPrefix(prefix);
                     await cdp.waitFor("!!document.querySelector('[role=dialog]')");
@@ -924,6 +972,21 @@ export default async function run(ctx) {
             });
         } finally {
             await ui.dismiss();
+            if (fixture?.incomeId || fixture?.characterId) {
+                await cdp.evaluate(`(async () => {
+                    const { useRoster } = await ${rosterModule};
+                    const { useIncome } = await ${incomeModule};
+                    const { incomeId, characterId } = ${JSON.stringify(fixture)};
+                    const income = useIncome();
+                    const roster = useRoster();
+                    if (incomeId && (!income.removeEntry(incomeId) || !await income.flush())) {
+                        throw new Error('工作台烟测收益未清理');
+                    }
+                    if (characterId && (!roster.remove(characterId) || !await roster.flush())) {
+                        throw new Error('工作台烟测角色未清理');
+                    }
+                })()`);
+            }
             await cdp.evaluate(
                 shortcutPreference === null
                     ? "localStorage.removeItem('mh-home-shortcuts')"

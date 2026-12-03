@@ -1,3 +1,5 @@
+import { importLoaded } from '../cdp.mjs';
+
 /* ============================ 8. 工具 ============================ */
 
 export default async function run(ctx) {
@@ -25,12 +27,10 @@ export default async function run(ctx) {
         });
 
         await t.step('提醒助手：简洁首屏与切页继续监听', async () => {
-            // IPC 替身只验证页面生命周期，不开始或停止用户正在使用的游戏监听。
-            const stubbed = await cdp.evaluate(`(async () => {
-                const internals = window.__TAURI_INTERNALS__;
-                if (!internals || typeof internals.invoke !== 'function') return false;
-                const invoke = internals.invoke;
-                const actual = await invoke.call(internals, 'fengyao_status');
+            // 替换已加载的命令对象，宿主的 Tauri invoke 属性只读。
+            await cdp.evaluate(`(async () => {
+                const { commands } = await ${importLoaded('/src/services/bindings.ts')};
+                const actual = await commands.fengyaoStatus();
                 const fake = {
                     ...actual, running: false, baselineReady: true, error: '',
                     config: null,
@@ -40,59 +40,61 @@ export default async function run(ctx) {
                         text: 'E2E 公告正文 ' + i,
                     })),
                 };
-                window.__e2eFengyao = {
-                    invoke, fake, hideChatWindow: false,
+                const scenario = {
+                    commands, fake, hideChatWindow: false,
                     preference: localStorage.getItem('mh-fengyao-preferences'),
                     previewCalls: 0, startCalls: 0, stopCalls: 0, statusCalls: 0, updateCalls: 0,
                 };
+                const response = () => structuredClone(fake);
+                const fromWire = (value) => JSON.parse(JSON.stringify(value));
+                const stubs = {
+                    async fengyaoStatus() {
+                        scenario.statusCalls += 1;
+                        return response();
+                    },
+                    async fengyaoSummary() {
+                        const { running, baselineReady, error } = fake;
+                        return { running, baselineReady, error };
+                    },
+                    async ghostWindows() {
+                        return scenario.hideChatWindow ? [] : [
+                            { hwnd: 1, title: '梦幻西游 聊天窗口' },
+                            { hwnd: 2, title: '梦幻西游 2号聊天窗口' },
+                        ];
+                    },
+                    async fengyaoCapture() {
+                        return { image: '', title: '梦幻西游 聊天窗口', width: 800, height: 600 };
+                    },
+                    async fengyaoPreviewSpeech() {
+                        scenario.previewCalls += 1;
+                    },
+                    async fengyaoSetSpeech(enabled) {
+                        if (fake.config) fake.config.speechEnabled = enabled;
+                    },
+                    async fengyaoUpdate(reminders) {
+                        scenario.updateCalls += 1;
+                        fake.config = { ...fake.config, reminders: fromWire(reminders) };
+                        fake.running = fake.config.reminders.length > 0;
+                        return response();
+                    },
+                    async fengyaoStart(config) {
+                        scenario.startCalls += 1;
+                        fake.config = fromWire(config);
+                        fake.running = true;
+                        return response();
+                    },
+                    async fengyaoStop() {
+                        scenario.stopCalls += 1;
+                        throw new Error('页面进出不应控制监听');
+                    },
+                };
+                scenario.originals = Object.fromEntries(Object.keys(stubs).map((key) => [key, commands[key]]));
                 localStorage.setItem('mh-fengyao-preferences', JSON.stringify({
                     scenes: [], windowTitle: '', region: null,
                 }));
-                internals.invoke = (cmd, ...rest) => {
-                    if (cmd === 'fengyao_status') {
-                        window.__e2eFengyao.statusCalls += 1;
-                        return Promise.resolve(fake);
-                    }
-                    if (cmd === 'ghost_windows') {
-                        if (window.__e2eFengyao.hideChatWindow) return Promise.resolve([]);
-                        return Promise.resolve([
-                            { hwnd: 1, title: '梦幻西游 聊天窗口' },
-                            { hwnd: 2, title: '梦幻西游 主窗口' },
-                        ]);
-                    }
-                    if (cmd === 'fengyao_capture') {
-                        return Promise.resolve({ image: '', title: '梦幻西游 聊天窗口',
-                            width: 800, height: 600 });
-                    }
-                    if (cmd === 'fengyao_preview_speech') {
-                        window.__e2eFengyao.previewCalls += 1;
-                        return Promise.resolve(null);
-                    }
-                    if (cmd === 'fengyao_set_speech') {
-                        if (fake.config) fake.config.speechEnabled = rest[0].enabled;
-                        return Promise.resolve(null);
-                    }
-                    if (cmd === 'fengyao_update') {
-                        window.__e2eFengyao.updateCalls += 1;
-                        fake.config = { ...fake.config, reminders: rest[0].reminders };
-                        fake.running = fake.config.reminders.length > 0;
-                        return Promise.resolve(fake);
-                    }
-                    if (cmd === 'fengyao_start') {
-                        window.__e2eFengyao.startCalls += 1;
-                        fake.config = rest[0].config;
-                        fake.running = true;
-                        return Promise.resolve(fake);
-                    }
-                    if (cmd === 'fengyao_stop') {
-                        window.__e2eFengyao.stopCalls += 1;
-                        return Promise.reject(new Error('页面进出不应控制监听'));
-                    }
-                    return invoke.call(internals, cmd, ...rest);
-                };
-                return true;
+                Object.assign(commands, stubs);
+                window.__e2eFengyao = scenario;
             })()`);
-            if (!stubbed) throw new Error('无法隔离封妖 IPC，停止页面烟测');
             try {
                 await cdp.evaluate(`location.hash = '#/tools/fengyao'`);
                 const loaded = await cdp.waitFor(
@@ -111,14 +113,22 @@ export default async function run(ctx) {
                     !document.querySelector('[aria-label="开始公告监听"]').disabled
                 `)),
                 );
+                await ui.waitFor(
+                    `document.querySelector('[aria-label="试听语音提醒"]')?.disabled === false`,
+                );
                 await ui.clickLabel('试听语音提醒');
                 t.check(
                     '未监听时也能独立试听',
-                    await cdp.evaluate(
+                    await ui.waitFor(
                         'window.__e2eFengyao.previewCalls === 1 && window.__e2eFengyao.startCalls === 0',
+                    ),
+                    await cdp.evaluate(
+                        `'试听 ' + window.__e2eFengyao.previewCalls + ' 次，启动 ' + window.__e2eFengyao.startCalls + ' 次'`,
                     ),
                 );
                 await cdp.click('[aria-label="语音播报"] [role="radio"]:last-child');
+                await ui.waitFor(`document.querySelector('[aria-label="语音播报"] [role="radio"]:last-child')
+                    ?.getAttribute('aria-checked') === 'true'`);
                 await ui.clickLabel('开始公告监听');
                 t.check(
                     '未开启类型时提示配置',
@@ -154,6 +164,16 @@ export default async function run(ctx) {
                     await cdp.evaluate('window.__e2eFengyao.startCalls === 0'),
                 );
                 await cdp.evaluate('window.__e2eFengyao.hideChatWindow = false');
+                await ui.clickLabel('重新查找聊天窗口');
+                if (
+                    !(await ui.waitFor(
+                        `document.querySelector('.fy-window-control [aria-haspopup="listbox"]')?.disabled === false`,
+                    ))
+                ) {
+                    throw new Error('模拟的聊天窗口没有出现在选择器中');
+                }
+                await cdp.click('.fy-window-control [aria-haspopup="listbox"]');
+                await ui.clickText('[role="option"]', '梦幻西游 聊天窗口', { exact: true });
                 await ui.clickLabel('开始公告监听');
                 await ui.waitFor(
                     `document.querySelector('.fy-settings .fy-window-control + .fy-listen-actions .watch-status')?.textContent.includes('监听中')`,
@@ -192,6 +212,7 @@ export default async function run(ctx) {
                     await cdp.evaluate(`
                         (() => {
                             const list = document.querySelector('.fy-reminders');
+                            if (!list) return false;
                             const tags = list.querySelectorAll('.fy-reminder');
                             const rows = [...tags].map(tag => tag.getBoundingClientRect());
                             return rows.every((row, i) => !i || row.top >= rows[i - 1].bottom) &&
@@ -254,7 +275,7 @@ export default async function run(ctx) {
                 await ui.waitFor(`!document.querySelector('.fengyao')`);
                 await cdp.evaluate(`(() => {
                     const saved = window.__e2eFengyao;
-                    window.__TAURI_INTERNALS__.invoke = saved.invoke;
+                    Object.assign(saved.commands, saved.originals);
                     if (saved.preference === null) localStorage.removeItem('mh-fengyao-preferences');
                     else localStorage.setItem('mh-fengyao-preferences', saved.preference);
                     delete window.__e2eFengyao;
@@ -265,8 +286,7 @@ export default async function run(ctx) {
         /* ---------- 维护公告：外链，点了不进路由 ----------
          *
          * 这一枚现在的落点是系统浏览器（`open_external`）。真点一下会在这台机器上
-         * 拉起一个浏览器窗口，之后还得人去关——测试不该留这种东西。所以先把
-         * `__TAURI_INTERNALS__.invoke` 里的 `open_external` 截成 no-op 再点。
+         * 拉起一个浏览器窗口，所以使用已加载命令对象的替身记录调用。
          *
          * 要验的是「地址没变」：从前它是一条路由（`#/tools/notice`），现在不该再进任何
          * 页面。`data-kind` 是那一层结构的读出口——`tools.ts` 里 `kind: 'link'` 的条目
@@ -284,30 +304,29 @@ export default async function run(ctx) {
             );
             t.check('维护公告标成外链', kind === 'link', kind || '没找到这一枚');
 
-            const stubbed = await cdp.evaluate(`(() => {
-                const internals = window.__TAURI_INTERNALS__;
-                if (!internals || typeof internals.invoke !== 'function') return false;
-                window.__e2eInvoke = internals.invoke;
-                internals.invoke = (cmd, ...rest) =>
-                    cmd === 'open_external'
-                        ? Promise.resolve(null)
-                        : window.__e2eInvoke.call(internals, cmd, ...rest);
-                return true;
+            await cdp.evaluate(`(async () => {
+                const { commands } = await ${importLoaded('/src/services/bindings.ts')};
+                const state = { commands, original: commands.openExternal, calls: 0 };
+                commands.openExternal = async () => { state.calls += 1; };
+                window.__e2eExternal = state;
             })()`);
-            /* 拦不住就**不点**：宁可少一条断言，也不在用户机器上真开一个浏览器。 */
-            if (!stubbed) throw new Error('拦不住 open_external，放弃点击（会真开浏览器）');
-
-            const before = await ui.hash();
-            await ui.clickText('button', '维护公告');
-            /* 等一拍：要是它真跳了路由，这一段时间够 hash 变完。 */
-            await cdp.evaluate('new Promise((done) => setTimeout(done, 400))');
-            const after = await ui.hash();
-            t.check('点了还留在工具页', after === before, `${before} → ${after}`);
-
-            await cdp.evaluate(`(() => {
-                window.__TAURI_INTERNALS__.invoke = window.__e2eInvoke;
-                delete window.__e2eInvoke;
-            })()`);
+            try {
+                const before = await ui.hash();
+                await ui.clickText('button', '维护公告');
+                const called = await ui.waitFor('window.__e2eExternal.calls === 1');
+                const after = await ui.hash();
+                t.check(
+                    '点外链调用宿主命令并留在工具页',
+                    called && after === before,
+                    `${before} → ${after}`,
+                );
+            } finally {
+                await cdp.evaluate(`(() => {
+                    const { commands, original } = window.__e2eExternal;
+                    commands.openExternal = original;
+                    delete window.__e2eExternal;
+                })()`);
+            }
         });
 
         /* `/dev` 只能靠左栏牌记三连击进，这里直接改地址——要验的是**懒加载的 chunk 到不到**。 */
@@ -377,6 +396,7 @@ export default async function run(ctx) {
             if (!entered) throw new Error(`点了闹钟，地址还是 ${await ui.hash()}`);
             t.pass('进入闹钟页', await ui.hash());
 
+            const label = `E2E 闹钟 ${Date.now()}`;
             await ui.clickLabel('新增一个闹钟');
             const opened = await cdp.waitFor(`!!document.querySelector('#alarm-form')`, {
                 timeout: 4000,
@@ -396,28 +416,24 @@ export default async function run(ctx) {
                     el.dispatchEvent(new Event('input', { bubbles: true }));
                 };
                 set('#alarm-form .time-input', '06:15');
-                set('#alarm-form input[aria-label="备注"]', 'E2E 闹钟');
+                set('#alarm-form input[aria-label="备注"]', ${JSON.stringify(label)});
                 return true;
             })()`);
 
             await ui.clickText('[role="dialog"] button', '保存');
-            const created = await cdp.waitFor(
-                `[...document.querySelectorAll('.alarm-card')].some((el) => el.innerText.includes('06:15'))`,
-                { timeout: 4000 },
-            );
+            const matchesAlarm = `(el) => el.querySelector('.alarm-label')?.title === ${JSON.stringify(label)} && el.innerText.includes('06:15')`;
+            const showsAlarm = `[...document.querySelectorAll('.alarm-card')].some(${matchesAlarm})`;
+            const created = await cdp.waitFor(showsAlarm, { timeout: 4000 });
             t.check('卡上出现 06:15', created, created ? '' : '弹窗关了吗？卡片没出现');
 
             await ui.reload();
-            const survived = await cdp.waitFor(
-                `[...document.querySelectorAll('.alarm-card')].some((el) => el.innerText.includes('06:15'))`,
-                { timeout: 6000 },
-            );
+            const survived = await cdp.waitFor(showsAlarm, { timeout: 6000 });
             t.check('重载后闹钟还在', survived, 'localStorage 没存住，或读档把坏记录丢了');
 
             /* 精确删那一张：先按下标找到它，再点它自己的「删」。 */
             const removed = await cdp.evaluate(`(() => {
                 const cards = [...document.querySelectorAll('.alarm-card')];
-                const index = cards.findIndex((el) => el.innerText.includes('06:15'));
+                const index = cards.findIndex(${matchesAlarm});
                 if (index < 0) return false;
                 const button = [...cards[index].querySelectorAll('.alarm-act')].find(
                     (el) => el.textContent.trim() === '删',
@@ -430,11 +446,11 @@ export default async function run(ctx) {
 
             /* 确认窗的主按钮；**必须带 `[role="dialog"]` 作用域**——页面上还有别的「删除」字样
              * （卡片底行那枚「删」也是按钮），第一个匹配不一定是确认窗里的。 */
-            await ui.clickText('[role="dialog"] button', '删除');
-            const gone = await cdp.waitFor(
-                `![...document.querySelectorAll('.alarm-card')].some((el) => el.innerText.includes('06:15'))`,
-                { timeout: 4000 },
-            );
+            const confirmation = '[role="dialog"]:not([inert])';
+            await ui.waitFor(`[...document.querySelectorAll('${confirmation}')].some(
+                (dialog) => dialog.textContent.includes(${JSON.stringify(label)}))`);
+            await ui.clickText(`${confirmation} button`, '删除', { exact: true });
+            const gone = await cdp.waitFor(`!(${showsAlarm})`, { timeout: 4000 });
             t.check('删掉之后卡片消失', gone);
         });
 
@@ -478,10 +494,9 @@ export default async function run(ctx) {
                 const text = heading.lastElementChild.getBoundingClientRect();
                 const range = document.createRange();
                 range.selectNodeContents(heading.lastElementChild);
-                const scale = parseFloat(getComputedStyle(input).getPropertyValue('--fs-scale')) || 1;
                 return {
                     width: input.getBoundingClientRect().width,
-                    expected: Math.min(260 * scale, bar.getBoundingClientRect().width),
+                    expected: Math.min(240, bar.getBoundingClientRect().width),
                     singleLine: range.getClientRects().length === 1,
                     besideMarker: text.left >= marker.right &&
                         Math.abs((text.top + text.bottom - marker.top - marker.bottom) / 2) <= 1,

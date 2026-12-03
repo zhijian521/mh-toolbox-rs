@@ -18,7 +18,7 @@ fn sync_url_from_file(contents: &str) -> Option<&str> {
                 _ => value.split_once('#').map_or(value, |(address, _)| address),
             }
         })
-        .last()
+        .next_back()
 }
 
 fn server_url(value: &str) -> Result<String, String> {
@@ -52,9 +52,16 @@ fn main() {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
             Err(error) => panic!("无法读取项目根目录的 .env: {error}"),
         });
-    let origin = match address.as_deref().map(str::trim).filter(|value| !value.is_empty()) {
+    let origin = match address
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
         Some(address) => {
-            assert!(!address.contains(['\r', '\n']), "同步服务器地址必须在同一行");
+            assert!(
+                !address.contains(['\r', '\n']),
+                "同步服务器地址必须在同一行"
+            );
             server_url(address).unwrap_or_else(|error| panic!("{SYNC_URL}: {error}"))
         }
         None => String::new(),

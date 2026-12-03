@@ -12,6 +12,18 @@ export default async function run(ctx) {
             name,
         ) => `[...document.querySelectorAll('.warehouse-item')].filter((one) =>
             one.getAttribute('aria-label')?.includes(${JSON.stringify(name)}))`;
+        async function moveAwayFromWarehouseTip() {
+            await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
+            if (!(await ui.waitFor(`!document.querySelector('.detail-tip.on')`))) {
+                throw new Error('移开鼠标后装备或召唤兽属性浮层仍遮挡仓库');
+            }
+        }
+
+        async function fillWeapon(name) {
+            await ui.clickLabel('装备部位');
+            await ui.clickText('[role="option"]', '武器', { exact: true });
+            await ui.fillSel('.gear-name-input', name);
+        }
         async function filterWeaponSlot(kind) {
             if (kind === '装备') {
                 await ui.clickLabel('筛选装备部位');
@@ -110,14 +122,11 @@ export default async function run(ctx) {
                 trendBlocks: document.querySelectorAll('.account-charts .trend.chart-in-card').length,
                 recordsBeforeCharts: !!(document.querySelector('.account-bottom')?.compareDocumentPosition(
                     document.querySelector('.account-charts')) & Node.DOCUMENT_POSITION_FOLLOWING),
-                chartSurfaces: document.querySelectorAll('.account-charts .chart-panel > .chart-surface').length,
                 chartsInCards: [...document.querySelectorAll('.accounts-layout .chart-panel')].every((one) =>
                     one.classList.contains('chart-in-card') &&
                     getComputedStyle(one).boxShadow === 'none' &&
                     parseFloat(getComputedStyle(one).borderTopWidth) === 0 &&
                     parseFloat(getComputedStyle(one).paddingTop) === 0),
-                barFrame: [...document.querySelectorAll('.bar-frame')].every((one) =>
-                    one.classList.contains('chart-surface') && !!one.querySelector('.bar-axis') && !!one.closest('.chart-panel')?.querySelector('.chart-legend-shelf')),
                 chartHeight: [...document.querySelectorAll('.accounts-layout .chart-surface')].every((one) =>
                     Math.abs(one.getBoundingClientRect().height - 220) < 1),
                 chartScroll: [...document.querySelectorAll('.accounts-layout .chart-scroll')].every((viewport) => {
@@ -136,10 +145,6 @@ export default async function run(ctx) {
                         viewport.style.maxWidth = maxWidth;
                         viewport.scrollLeft = scrollLeft;
                     }
-                }),
-                barDepth: [...document.querySelectorAll('.column.has-value')].every((one) => {
-                    const face = one.querySelector('.column-segment') ?? one;
-                    return getComputedStyle(face, '::after').content !== 'none' && parseFloat(getComputedStyle(face, '::after').width) >= 6 && getComputedStyle(face).backgroundImage !== 'none';
                 }),
                 roleChart: (() => {
                     const host = document.querySelector('.account-charts');
@@ -221,10 +226,6 @@ export default async function run(ctx) {
                 '账号趋势与分类图统一为 220px，窄区可横滚且隐藏滚动条',
                 shape.chartHeight && shape.chartScroll,
             );
-            t.check(
-                '账号图表共用台面材质，非零柱带亮面与侧面',
-                shape.chartSurfaces >= 2 && shape.barDepth && shape.barFrame,
-            );
             t.check('历史入口在页头', shape.history);
             t.check(
                 '角色分类图占满整行，柱组保留最小宽度并支持横滚',
@@ -259,7 +260,7 @@ export default async function run(ctx) {
                 `Array.from(document.querySelectorAll('.warehouse-item'), item => item.dataset.assetId).join(',')`,
             );
             t.check(
-                '仓库物品区独立滚动，页脚只在分页时出现',
+                '仓库物品区独立滚动，按结果显示件数和分页',
                 await cdp.evaluate(`(() => {
                     const dialog = document.querySelector('.warehouse-dialog');
                     const body = dialog?.querySelector('.warehouse-list-body');
@@ -269,12 +270,17 @@ export default async function run(ctx) {
                     if (!body || !frame || !content) return false;
                     const a = frame.getBoundingClientRect();
                     const b = body.getBoundingClientRect();
+                    const count = parseInt(footer?.querySelector('.record-footer-count')?.textContent ?? '0', 10);
+                    const visible = content.querySelectorAll('.warehouse-item').length;
+                    const needsPages = count > visible;
                     return getComputedStyle(frame).overflow === 'hidden' &&
                         parseFloat(getComputedStyle(frame).borderTopWidth) > 0 &&
                         getComputedStyle(content).overflowY === 'auto' &&
                         Math.abs(a.left - b.left - 16) <= 1 &&
                         Math.abs(b.right - a.right - 16) <= 1 &&
-                        (!footer || (!!footer.querySelector('.record-pager') && getComputedStyle(footer).borderTopWidth === '0px')) &&
+                        (visible === 0 ? !footer : !!footer && count >= visible &&
+                            !!footer.querySelector('.record-pager') === needsPages &&
+                            getComputedStyle(footer).borderTopWidth === '0px') &&
                         !dialog.querySelector('.warehouse-count, [aria-label="关闭仓库"]') &&
                         !!body.querySelector('.warehouse-filters [aria-label="仓库状态"]');
                 })()`),
@@ -366,7 +372,7 @@ export default async function run(ctx) {
                 if (kind === '装备') {
                     await ui.waitFor(`!!document.querySelector('.gear-name-input')`);
                     await ui.waitFor(warehouseIdle);
-                    await ui.fillSel('.gear-name-input', name);
+                    await fillWeapon(name);
                 } else {
                     await ui.waitFor(`!!document.querySelector('input[aria-label="召唤兽名称"]')`);
                     await ui.waitFor(warehouseIdle);
@@ -378,12 +384,15 @@ export default async function run(ctx) {
                 await ui.waitFor(`!!document.querySelector('.warehouse-toolbar')`);
                 await ui.waitFor(warehouseIdle);
                 await filterWeaponSlot(kind);
-                await ui.waitFor(`${warehouseItems(name)}.length === 1`);
+                if (!(await ui.waitFor(`${warehouseItems(name)}.length === 1`))) {
+                    throw new Error(`仓库未显示刚保存的${kind}：${name}`);
+                }
                 t.check(
-                    `${kind}列表仅保留图标`,
+                    `${kind}列表显示图标和未穿戴状态`,
                     await cdp.evaluate(`(() => {
                     const item = ${warehouseItems(name)}[0];
-                    return !!item?.querySelector('.press-tile') &&
+                    return !!item?.querySelector('.warehouse-gear-icon, .warehouse-pet-icon') &&
+                        item.querySelector('.warehouse-item-state')?.textContent.trim() === '未穿戴' &&
                         !item.querySelector('.slip-row, .pet-list, b, small') &&
                         !document.querySelector('.warehouse-grid [aria-label="删除仓库物品"]');
                 })()`),
@@ -435,7 +444,7 @@ export default async function run(ctx) {
                 }
                 await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
                 await ui.waitFor(`!document.querySelector('.detail-tip.on')`);
-                await cdp.evaluate(`document.querySelector('.warehouse-item').focus()`);
+                await cdp.evaluate(`${warehouseItems(name)}[0].focus()`);
                 t.check(
                     `${kind}键盘聚焦也能看详情`,
                     await ui.waitFor(`!!document.querySelector('.detail-tip.on')`),
@@ -473,6 +482,8 @@ export default async function run(ctx) {
             await cdp.click('.warehouse-dialog:not([inert]) [data-modal-close]');
             t.check('关闭仓库不残留详情浮层', !(await ui.exists('.detail-tip.on')));
         });
+
+        await ui.dismiss();
 
         await t.step('藏宝阁买卖默认渠道与卖出实得预览', async () => {
             for (const title of ['买入游戏币', '卖出游戏币', '卖出装备', '卖出召唤兽']) {
@@ -646,6 +657,24 @@ export default async function run(ctx) {
         });
 
         await t.step('柱图悬停与键盘显示渠道收支明细', async () => {
+            await ui.clickText('[aria-label="角色收支币种"] button', '人民币', { exact: true });
+            t.check(
+                '账号图表共用台面材质，非零柱带亮面与侧面',
+                await cdp.evaluate(`(() => {
+                    const surfaces = document.querySelectorAll('.account-charts .chart-panel .chart-surface');
+                    const frames = [...document.querySelectorAll('.accounts-layout .bar-frame')];
+                    const bars = [...document.querySelectorAll('.accounts-layout .column.has-value')];
+                    return surfaces.length >= 2 && frames.length >= 2 && bars.length > 0 &&
+                        frames.every(frame => frame.classList.contains('chart-surface') &&
+                            !!frame.querySelector('.bar-axis') && !!frame.closest('.chart-panel')) &&
+                        bars.every(bar => {
+                            const face = bar.querySelector('.column-segment') ?? bar;
+                            const side = getComputedStyle(face, '::after');
+                            return side.content !== 'none' && parseFloat(side.width) >= 6 &&
+                                getComputedStyle(face).backgroundImage !== 'none';
+                        });
+                })()`),
+            );
             t.check(
                 '柱图整数刻度中心与参考线对齐',
                 await cdp.evaluate(`(() => {
@@ -954,13 +983,15 @@ export default async function run(ctx) {
                     await ui.clickLabel('录入交易物品');
                     await ui.waitFor(`!!document.querySelector('.warehouse-editor-page')`);
                     if (kind === '装备') {
-                        await ui.fillSel('.gear-name-input', itemName);
+                        await fillWeapon(itemName);
                     } else {
                         await ui.fill('召唤兽名称', itemName);
                         await ui.fill('召唤兽气血', '3456');
                     }
                     await ui.clickLabel('确认交易物品资料');
-                    await ui.waitFor(`!document.querySelector('.warehouse-editor-page')`);
+                    if (!(await ui.waitFor(`!document.querySelector('.warehouse-editor-page')`))) {
+                        throw new Error(`${kind}确认资料后未返回账目草稿`);
+                    }
                     t.check(
                         `${kind}核对资料返回账目草稿`,
                         await cdp.evaluate(
@@ -1001,7 +1032,9 @@ export default async function run(ctx) {
                 await ui.clickLabel('设置交易关联物品');
                 await ui.waitFor(`!!document.querySelector('.warehouse-content')`);
                 await filterWeaponSlot(kind);
-                await ui.waitFor(`${warehouseItems(name)}.length === 2`);
+                if (!(await ui.waitFor(`${warehouseItems(name)}.length === 2`))) {
+                    throw new Error(`卖出列表未显示刚记账的两件${kind}`);
+                }
                 t.check(
                     `${kind}仓库标题横排且装饰条独立`,
                     await cdp.evaluate(`(() => {
@@ -1075,6 +1108,7 @@ export default async function run(ctx) {
                 })()`),
                 );
                 await cdp.key('Escape');
+                await moveAwayFromWarehouseTip();
                 await ui.clickLabel('设置交易关联物品');
                 await ui.waitFor(`!!document.querySelector('.warehouse-content')`);
                 t.check(
@@ -1084,6 +1118,7 @@ export default async function run(ctx) {
                     ),
                 );
                 await ui.clickLabel(`选择卖出 ${names[0]}`);
+                await moveAwayFromWarehouseTip();
                 await cdp.click('.warehouse-dialog:not([inert]) [data-modal-close]');
                 await ui.waitFor(`!document.querySelector('.warehouse-content')`);
                 t.check(
@@ -1121,6 +1156,7 @@ export default async function run(ctx) {
                         !document.querySelector('.warehouse-editor-page')`),
                 );
                 await cdp.key('Escape');
+                await moveAwayFromWarehouseTip();
                 await ui.clickText('[aria-label="仓库状态"] button', '未穿戴');
                 t.check(
                     `${kind}已售出不会混入可交易库存`,
@@ -1143,7 +1179,9 @@ export default async function run(ctx) {
                     ),
                 );
                 await cdp.key('Escape');
+                await moveAwayFromWarehouseTip();
                 await cdp.click('.warehouse-dialog:not([inert]) [data-modal-close]');
+                await ui.waitFor(`!document.querySelector('.warehouse-dialog')`);
                 await ui.clickLabel('查看账号历史记录');
                 await ui.waitFor(`!!document.querySelector('[aria-label="搜索记录"]')`);
                 await ui.fill('搜索记录', name);

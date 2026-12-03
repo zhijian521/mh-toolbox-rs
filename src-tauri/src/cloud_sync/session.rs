@@ -47,14 +47,33 @@ mod platform {
     }
 
     fn protect(bytes: &mut [u8], encrypt: bool) -> Result<Vec<u8>, String> {
-        let input = CRYPT_INTEGER_BLOB { cbData: bytes.len() as u32, pbData: bytes.as_mut_ptr() };
+        let input = CRYPT_INTEGER_BLOB {
+            cbData: bytes.len() as u32,
+            pbData: bytes.as_mut_ptr(),
+        };
         let mut output = CRYPT_INTEGER_BLOB::default();
         // DPAPI 按当前 Windows 用户加密，输出由 LocalFree 释放。
         unsafe {
             if encrypt {
-                CryptProtectData(&input, PCWSTR::null(), None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut output)
+                CryptProtectData(
+                    &input,
+                    PCWSTR::null(),
+                    None,
+                    None,
+                    None,
+                    CRYPTPROTECT_UI_FORBIDDEN,
+                    &mut output,
+                )
             } else {
-                CryptUnprotectData(&input, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut output)
+                CryptUnprotectData(
+                    &input,
+                    None,
+                    None,
+                    None,
+                    None,
+                    CRYPTPROTECT_UI_FORBIDDEN,
+                    &mut output,
+                )
             }
             .map_err(|_| "无法处理本机同步凭据，请清除本机登录后重新登录")?;
             if output.pbData.is_null() {
@@ -78,14 +97,18 @@ mod platform {
             Err(_) => return Err("无法读取本机同步凭据".into()),
         };
         let mut bytes = Vec::new();
-        file.take(16 * 1024 + 1).read_to_end(&mut bytes).map_err(|_| "无法读取本机同步凭据")?;
+        file.take(16 * 1024 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| "无法读取本机同步凭据")?;
         if bytes.len() > 16 * 1024 {
             return Err("本机同步凭据损坏，请清除本机登录后重新登录".into());
         }
         let mut clear = protect(&mut bytes, false)?;
         let session = serde_json::from_slice(&clear);
         clear.fill(0);
-        session.map(Some).map_err(|_| "本机同步凭据损坏，请清除本机登录后重新登录".into())
+        session
+            .map(Some)
+            .map_err(|_| "本机同步凭据损坏，请清除本机登录后重新登录".into())
     }
 
     pub(in crate::cloud_sync) fn save(session: &Session) -> Result<(), String> {
@@ -95,8 +118,10 @@ mod platform {
         let mut clear = serde_json::to_vec(session).map_err(|_| "无法保存本机同步凭据")?;
         let encrypted = protect(&mut clear, true);
         clear.fill(0);
-        let mut file = tempfile::NamedTempFile::new_in(parent).map_err(|_| "无法保存本机同步凭据")?;
-        file.write_all(&encrypted?).and_then(|_| file.as_file().sync_all())
+        let mut file =
+            tempfile::NamedTempFile::new_in(parent).map_err(|_| "无法保存本机同步凭据")?;
+        file.write_all(&encrypted?)
+            .and_then(|_| file.as_file().sync_all())
             .map_err(|_| "无法保存本机同步凭据")?;
         file.persist(path).map_err(|_| "无法保存本机同步凭据")?;
         Ok(())

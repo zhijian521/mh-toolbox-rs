@@ -52,8 +52,11 @@ const error = ref('');
 const registering = ref(false);
 const recoveryUsername = ref('');
 const username = ref('');
-const canReplaceOldDevices = computed(() =>
-    !registering.value && !!recoveryUsername.value && recoveryUsername.value === username.value.trim(),
+const canReplaceOldDevices = computed(
+    () =>
+        !registering.value &&
+        !!recoveryUsername.value &&
+        recoveryUsername.value === username.value.trim(),
 );
 const loginLabel = computed(() => {
     if (registering.value) return '注册并登录';
@@ -74,7 +77,11 @@ const relationText: Record<SyncState['relation'], string> = {
     unlinked: '首次在本机对比，请确认要保留哪份账本',
 };
 
-useDraftGuard(() => false, () => busy.value, () => {});
+useDraftGuard(
+    () => false,
+    () => busy.value,
+    () => {},
+);
 onScopeDispose(pauseAutoSync());
 
 function describe(counts: SyncCounts) {
@@ -128,11 +135,13 @@ async function readConnection() {
     }
 }
 
-onMounted(() => run(async () => {
-    await waitForAutoSync();
-    await readConnection();
-    if (connection.value) await readState();
-}));
+onMounted(() =>
+    run(async () => {
+        await waitForAutoSync();
+        await readConnection();
+        if (connection.value) await readState();
+    }),
+);
 
 function changeMode() {
     registering.value = !registering.value;
@@ -154,11 +163,15 @@ function login() {
             error.value = '请填写注册所需的邀请码';
             return;
         }
-        if (details.replaceOldDevices && !(await askConfirm({
-            title: '替换旧电脑的同步登录？',
-            note: '将释放登录最早的旧设备名额。受影响的旧电脑需重新登录，云端账本和各电脑的本机账本都会保留。',
-            confirmText: '替换并登录',
-        }))) return;
+        if (
+            details.replaceOldDevices &&
+            !(await askConfirm({
+                title: '替换旧电脑的同步登录？',
+                note: '将释放登录最早的旧设备名额。受影响的旧电脑需重新登录，云端账本和各电脑的本机账本都会保留。',
+                confirmText: '替换并登录',
+            }))
+        )
+            return;
         password.value = '';
         const outcome = await syncLogin(details);
         if (outcome.status === 'deviceLimit') {
@@ -172,21 +185,30 @@ function login() {
     });
 }
 
+function submitLogin() {
+    form.value?.requestSubmit();
+}
+
 function toggleAutomatic(enabled: boolean) {
     return run(async () => {
         if (!connection.value) return;
         setAutoSync(enabled ? connection.value.username : null);
-        if (enabled && !state.value?.automaticPaused) message.value = '自动同步已开启，关闭弹窗后开始。';
+        if (enabled && !state.value?.automaticPaused)
+            message.value = '自动同步已开启，关闭弹窗后开始。';
     });
 }
 
 function disconnect(action: 'logout' | 'forget') {
     return run(async () => {
-        if (action === 'forget' && !(await askConfirm({
-            title: '清除这台电脑的同步登录？',
-            note: '此操作仅清除本机登录，云端登录会在到期后失效。',
-            confirmText: '清除本机登录',
-        }))) return;
+        if (
+            action === 'forget' &&
+            !(await askConfirm({
+                title: '清除这台电脑的同步登录？',
+                note: '此操作仅清除本机登录，云端登录会在到期后失效。',
+                confirmText: '清除本机登录',
+            }))
+        )
+            return;
         await syncAccountAction(action);
         if (automatic.value || action === 'forget') clearAutoSync();
         if (connection.value) {
@@ -214,12 +236,15 @@ function transfer(direction: 'upload' | 'download') {
             : '拉取后，云端账本会整份替换本机账本。替换前会自动备份本机账本。',
     ].join(' ');
     return run(async () => {
-        if (!(await askConfirm({
-            title: upload ? '上传本机账本到云端？' : '用云端账本替换本机账本？',
-            note,
-            danger: !upload || !!cloud,
-            confirmText: upload ? '上传' : '拉取并替换',
-        }))) return;
+        if (
+            !(await askConfirm({
+                title: upload ? '上传本机账本到云端？' : '用云端账本替换本机账本？',
+                note,
+                danger: !upload || !!cloud,
+                confirmText: upload ? '上传' : '拉取并替换',
+            }))
+        )
+            return;
         const preview = { local: review.local.digest, head: review.head };
         try {
             if (upload) {
@@ -230,8 +255,12 @@ function transfer(direction: 'upload' | 'download') {
                 const { result, version, warning } = await syncDownload(preview);
                 reloadWithDataNotice(
                     `已拉取云端版本 ${version.number}。替换前已备份到 ${result.backupPath}`,
-                    [warning, truncationNote({ points: result.truncated, items: result.truncatedItems })]
-                        .filter(Boolean).join(' '),
+                    [
+                        warning,
+                        truncationNote({ points: result.truncated, items: result.truncatedItems }),
+                    ]
+                        .filter(Boolean)
+                        .join(' '),
                 );
                 return;
             }
@@ -247,12 +276,15 @@ function restore(version: SyncVersion) {
     const review = state.value;
     if (!review) return;
     return run(async () => {
-        if (!(await askConfirm({
-            title: `将版本 ${version.number} 恢复到云端？`,
-            note: '云端会生成一个新的最新版本。需要将它用在这台电脑上时，再点「拉取到账本」。',
-            confirmText: '恢复到云端',
-            danger: true,
-        }))) return;
+        if (
+            !(await askConfirm({
+                title: `将版本 ${version.number} 恢复到云端？`,
+                note: '云端会生成一个新的最新版本。需要将它用在这台电脑上时，再点「拉取到账本」。',
+                confirmText: '恢复到云端',
+                danger: true,
+            }))
+        )
+            return;
         try {
             const result = await syncRestore(review.head, version.number);
             message.value = `已恢复到云端，生成版本 ${result.number}。`;
@@ -275,12 +307,15 @@ function createInvite() {
 
 function revokeInvite(id: string) {
     return run(async () => {
-        if (!(await askConfirm({
-            title: '撤销这个邀请码？',
-            note: '尚未注册的用户将无法再用此邀请码。',
-            confirmText: '撤销邀请码',
-            danger: true,
-        }))) return;
+        if (
+            !(await askConfirm({
+                title: '撤销这个邀请码？',
+                note: '尚未注册的用户将无法再用此邀请码。',
+                confirmText: '撤销邀请码',
+                danger: true,
+            }))
+        )
+            return;
         await syncRevokeInvite(id);
         if (id === issuedId.value) {
             issuedCode.value = '';
@@ -321,7 +356,7 @@ function revokeInvite(id: string) {
                     v-model="username"
                     :glass="glass"
                     autocomplete="username"
-                    maxlength="32"
+                    :maxlength="32"
                     required
                     :disabled="busy"
                 />
@@ -333,8 +368,8 @@ function revokeInvite(id: string) {
                     :glass="glass"
                     type="password"
                     :autocomplete="registering ? 'new-password' : 'current-password'"
-                    minlength="12"
-                    maxlength="256"
+                    :minlength="12"
+                    :maxlength="256"
                     required
                     :disabled="busy"
                 />
@@ -345,7 +380,7 @@ function revokeInvite(id: string) {
                     v-model="invite"
                     :glass="glass"
                     autocomplete="off"
-                    maxlength="32"
+                    :maxlength="32"
                     required
                     :disabled="busy"
                 />
@@ -360,7 +395,7 @@ function revokeInvite(id: string) {
                     :submit-disabled="busy"
                     :cancel-disabled="busy"
                     @cancel="changeMode"
-                    @submit="form?.requestSubmit()"
+                    @submit="submitLogin"
                 />
             </div>
         </form>
@@ -371,8 +406,18 @@ function revokeInvite(id: string) {
                     <small v-if="state?.remote.admin" class="field-label">管理员</small>
                 </span>
                 <div class="sync-actions">
-                    <PressButton text="刷新" label="刷新同步状态" :disabled="busy" @click="run(readState)" />
-                    <PressButton text="退出登录" label="退出登录" :disabled="busy" @click="disconnect('logout')" />
+                    <PressButton
+                        text="刷新"
+                        label="刷新同步状态"
+                        :disabled="busy"
+                        @click="run(readState)"
+                    />
+                    <PressButton
+                        text="退出登录"
+                        label="退出登录"
+                        :disabled="busy"
+                        @click="disconnect('logout')"
+                    />
                     <PressButton
                         v-if="error"
                         text="清除本机登录"
@@ -383,7 +428,11 @@ function revokeInvite(id: string) {
                 </div>
             </div>
             <AppNotice v-if="busy && !state" role="status">正在读取云端账本…</AppNotice>
-            <SettingsRow class="sync-automatic" label="自动同步" :layout="glass ? 'glass' : undefined">
+            <SettingsRow
+                class="sync-automatic"
+                label="自动同步"
+                :layout="glass ? 'glass' : undefined"
+            >
                 <GlassSmallSwitch
                     v-if="glass"
                     aria-label="自动同步"
@@ -401,8 +450,14 @@ function revokeInvite(id: string) {
                     @update:model-value="toggleAutomatic"
                 />
                 <template #detail>
-                    <p class="sync-automatic-detail">本机保存后自动上传，启动时自动拉取云端更新。</p>
-                    <p v-if="automatic && autoSyncMessage && !state?.automaticPaused" class="sync-automatic-detail" role="status">
+                    <p class="sync-automatic-detail">
+                        本机保存后自动上传，启动时自动拉取云端更新。
+                    </p>
+                    <p
+                        v-if="automatic && autoSyncMessage && !state?.automaticPaused"
+                        class="sync-automatic-detail"
+                        role="status"
+                    >
                         {{ autoSyncMessage }}
                     </p>
                 </template>
@@ -424,8 +479,12 @@ function revokeInvite(id: string) {
                         <small class="field-label">{{ describe(state.local.counts) }}</small>
                     </component>
                     <component :is="summaryCard" class="sync-summary">
-                        <span>{{ headVersion ? `云端版本 ${headVersion.number}` : '云端账本' }}</span>
-                        <small class="field-label">{{ headVersion ? describe(headVersion.counts) : '尚未上传' }}</small>
+                        <span>{{
+                            headVersion ? `云端版本 ${headVersion.number}` : '云端账本'
+                        }}</span>
+                        <small class="field-label">{{
+                            headVersion ? describe(headVersion.counts) : '尚未上传'
+                        }}</small>
                     </component>
                 </div>
                 <AppNotice v-if="state.local.active" tone="warning">
@@ -455,7 +514,9 @@ function revokeInvite(id: string) {
                         :label="`版本 ${version.number}`"
                         :layout="glass ? 'glass' : undefined"
                     >
-                        <small v-if="version.number === headVersion?.number" class="field-label">最新</small>
+                        <small v-if="version.number === headVersion?.number" class="field-label"
+                            >最新</small
+                        >
                         <PressButton
                             v-else
                             text="恢复到云端"
@@ -464,7 +525,10 @@ function revokeInvite(id: string) {
                             @click="restore(version)"
                         />
                         <template #detail>
-                            <small class="field-label">{{ time(version.createdAt) }} · {{ describe(version.counts) }}</small>
+                            <small class="field-label"
+                                >{{ time(version.createdAt) }} ·
+                                {{ describe(version.counts) }}</small
+                            >
                         </template>
                     </SettingsRow>
                 </details>
@@ -490,7 +554,11 @@ function revokeInvite(id: string) {
                             :disabled="busy"
                             @click="revokeInvite(item.id)"
                         />
-                        <template #detail><small class="field-label">有效至 {{ time(item.expiresAt) }}</small></template>
+                        <template #detail
+                            ><small class="field-label"
+                                >有效至 {{ time(item.expiresAt) }}</small
+                            ></template
+                        >
                     </SettingsRow>
                 </details>
             </template>

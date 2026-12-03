@@ -674,48 +674,71 @@ async function checkPrices({ cdp, t, ui }) {
                     [...buttons].every(button => getComputedStyle(button).textShadow === 'none');
             })()`),
             );
-            for (const gesture of ['遮罩', '下拉']) {
+            const sheetAtRest = `(() => {
+                const panel = document.querySelector('${sheet}[open]')?.shadowRoot.querySelector('[part="sheet"]');
+                return panel && new DOMMatrixReadOnly(getComputedStyle(panel).transform).m42 < 1;
+            })()`;
+            const dragDown = async () => {
+                await ui.waitFor(sheetAtRest);
+                const { x, y, bottom } = await cdp.evaluate(`(() => {
+                    const grip = document.querySelector('${sheet}').shadowRoot.querySelector('[part="grabber"]').getBoundingClientRect();
+                    return { x: grip.left + grip.width / 2, y: grip.top + grip.height / 2, bottom: innerHeight - 2 };
+                })()`);
+                await cdp.send('Input.dispatchMouseEvent', {
+                    type: 'mousePressed',
+                    x,
+                    y,
+                    button: 'left',
+                    buttons: 1,
+                    clickCount: 1,
+                });
+                await cdp.send('Input.dispatchMouseEvent', {
+                    type: 'mouseMoved',
+                    x,
+                    y: bottom,
+                    buttons: 1,
+                });
+                await cdp.send('Input.dispatchMouseEvent', {
+                    type: 'mouseReleased',
+                    x,
+                    y: bottom,
+                    button: 'left',
+                    clickCount: 1,
+                });
+            };
+            const editPrice = `${editor} [inputmode="decimal"]`;
+            const discard = '.glass-dialog[open]:has(.glass-confirm)';
+            for (const gesture of ['遮罩', '下拉', '修改后下拉']) {
                 await ui.waitFor(`!!document.querySelector('${edit}')`);
                 await cdp.click(edit);
-                await ui.waitFor(`!!document.querySelector('${editor}')`);
+                await ui.waitFor(`!!document.querySelector('${editPrice}')`);
                 if (gesture === '遮罩') {
                     await cdp.evaluate(
                         `document.querySelector('${sheet}').shadowRoot.querySelector('[part="scrim"]').click()`,
                     );
+                } else if (gesture === '下拉') {
+                    await dragDown();
                 } else {
-                    const { x, y, bottom } = await cdp.evaluate(`(() => {
-                        const grip = document.querySelector('${sheet}').shadowRoot.querySelector('[part="grabber"]').getBoundingClientRect();
-                        return { x: grip.left + grip.width / 2, y: grip.top + grip.height / 2, bottom: innerHeight - 2 };
-                    })()`);
-                    await cdp.send('Input.dispatchMouseEvent', {
-                        type: 'mousePressed',
-                        x,
-                        y,
-                        button: 'left',
-                        buttons: 1,
-                        clickCount: 1,
-                    });
-                    await cdp.send('Input.dispatchMouseEvent', {
-                        type: 'mouseMoved',
-                        x,
-                        y: bottom,
-                        buttons: 1,
-                    });
-                    await cdp.send('Input.dispatchMouseEvent', {
-                        type: 'mouseReleased',
-                        x,
-                        y: bottom,
-                        button: 'left',
-                        clickCount: 1,
-                    });
+                    await ui.fillSel(editPrice, '9876');
+                    await dragDown();
+                    await ui.waitFor(`!!document.querySelector('${discard}')`);
+                    await cdp.click(`${discard} footer glass-button:first-child`);
+                    await ui.waitFor(`!document.querySelector('${discard}')`);
+                    t.check(
+                        '下拉后继续编辑保留价格草稿',
+                        await cdp.evaluate(`
+                            document.querySelector('${editPrice}')?.value === '9876' &&
+                            !!document.querySelector('${sheet}[open]')`),
+                    );
+                    await dragDown();
+                    await ui.waitFor(`!!document.querySelector('${discard}')`);
+                    await cdp.click(`${discard} footer glass-button:last-child`);
                 }
-                await ui.waitFor(
-                    `!!document.querySelector('${sheet}[open] .price-history-header')`,
-                );
+                await ui.waitFor(`!!document.querySelector('${edit}') && (${sheetAtRest})`);
                 t.check(
-                    gesture + '关闭编辑时回到原历史页码',
+                    gesture + '关闭编辑时回到原历史页码并聚焦原编辑按钮',
                     await cdp.evaluate(`
-                    !!document.querySelector('${edit}') && (${!hasSecondPage} ||
+                    document.activeElement === document.querySelector('${edit}') && (${!hasSecondPage} ||
                     document.querySelector('${sheet} .price-history-pager span').textContent.trim().startsWith('2 /'))`),
                 );
             }
@@ -723,6 +746,12 @@ async function checkPrices({ cdp, t, ui }) {
                 await cdp.click(`${sheet} [aria-label="上一页"]`);
                 await ui.waitFor(
                     `!!document.querySelector('${sheet} [aria-label="上一页"][disabled]')`,
+                );
+                t.check(
+                    '回到第一页后焦点移到仍可用的下一页按钮',
+                    await cdp.evaluate(
+                        `document.activeElement === document.querySelector('${next}')`,
+                    ),
                 );
             }
         }
@@ -1266,11 +1295,12 @@ export default async function liquidShell({ cdp, t, ui }) {
         const panel = document.querySelector('${accountDialog}');
         const footer = panel.querySelector('.modal-foot');
         const pager = footer?.querySelector('.record-page-buttons');
-        const centered = !footer || (pager && Math.abs(
+        const centered = !pager || Math.abs(
             pager.getBoundingClientRect().left + pager.getBoundingClientRect().right -
             footer.getBoundingClientRect().left - footer.getBoundingClientRect().right
-        ) <= 2);
-        return !!panel.querySelector('[aria-expanded="true"][aria-controls]') &&
+        ) <= 2;
+        return !!footer?.querySelector('.record-footer-count') &&
+            !!panel.querySelector('[aria-expanded="true"][aria-controls]') &&
             centered && !panel.querySelector('.record-foot-note') &&
             !!panel.querySelector('glass-search[aria-label="搜索记录"]') &&
             panel.querySelectorAll('.account-record-filter-grid .glass-select').length === 6 &&

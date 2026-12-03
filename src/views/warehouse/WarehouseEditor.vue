@@ -31,6 +31,7 @@ import { applyPetPanel, type PetPanelResult } from '../characters/ocr/pet-panel'
 import { cloneDraft } from '../characters/quick/clone-draft';
 import { normalizeGearDetail } from '../characters/details';
 import {
+    parseWarehouse,
     recognizeWarehouseGear,
     warehouseName,
     type ReadonlyWarehouseItem,
@@ -169,8 +170,15 @@ function busy(value: boolean) {
 async function save() {
     if (!canSave.value || (locked.value && action.value === null)) return;
     if (props.draftOnly) {
+        let items: WarehouseItem[];
+        try {
+            items = parseWarehouse(drafts.value);
+        } catch {
+            operationError.value = '物品资料不完整或重复，请检查后重试';
+            return;
+        }
         departed.value = true;
-        emit('confirm', cloneDraft<WarehouseItem[]>(drafts.value));
+        emit('confirm', items);
         return;
     }
     const ok = await submission.run('save', () => store.save(drafts.value, expected));

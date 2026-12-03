@@ -126,7 +126,11 @@ it('直达业务页与系统退出都等待同一次旧账检测，完成后提�
     expect(entered).toBe(false);
     expect(host.flush).not.toHaveBeenCalled();
     let finishCloud!: () => void;
-    host.restoreCloud.mockReturnValue(new Promise((resolve) => { finishCloud = resolve; }));
+    host.restoreCloud.mockReturnValue(
+        new Promise((resolve) => {
+            finishCloud = resolve;
+        }),
+    );
     finish(notice);
     await Promise.resolve();
     expect(host.restoreCloud).toHaveBeenCalledOnce();

@@ -158,7 +158,7 @@ defineExpose({ hideTip });
             :detail="hovered?.kind === 'gear' ? hovered.gear.detail : null"
             :slot-name="hovered?.kind === 'gear' ? hovered.gear.slot : undefined"
             :layer="90"
-            interactive
+            :interactive="!selectable"
             @mouseenter="keepTip"
             @mouseleave="scheduleHide"
         >
@@ -182,7 +182,7 @@ defineExpose({ hideTip });
             :anchor="anchor"
             :pet="hovered?.kind === 'pet' ? hovered.pet : null"
             :layer="90"
-            interactive
+            :interactive="!selectable"
             @mouseenter="keepTip"
             @mouseleave="scheduleHide"
         >

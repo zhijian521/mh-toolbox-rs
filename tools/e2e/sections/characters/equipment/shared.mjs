@@ -51,7 +51,10 @@ export function createEquipmentTools(ctx) {
             document.querySelector('.gear-upload .upload-status')?.textContent.includes('已填入')`,
             { timeout: 45000 * uploadCount },
         );
-        return completed && (allowFailures || !(await ui.exists('.gear-upload .upload-error')));
+        return (
+            completed &&
+            (allowFailures || !(await ui.exists('.gear-upload .upload-left > [role=alert]')))
+        );
     };
     const openHead = () =>
         ui.clickIn('.roster .char', 'E2E改名后', { label: '快速修改 头 · 水晶帽' });

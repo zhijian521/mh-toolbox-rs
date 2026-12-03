@@ -61,7 +61,7 @@
     --stats-ink: var(--moss);
 }
 .team-section {
-    --block-pad: 15px 18px 10px;
+    --block-pad: 15px 16px 10px;
 }
 .day-grid {
     display: grid;

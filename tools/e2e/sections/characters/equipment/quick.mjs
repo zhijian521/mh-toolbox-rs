@@ -35,7 +35,7 @@ export async function quick(ctx, tools) {
         t.check(
             '鞋子图不能填进头部',
             await ui.waitFor(
-                `document.querySelector('.upload-error')?.textContent.includes('这张是鞋子')`,
+                `document.querySelector('.gear-quick .upload-left > [role=alert]')?.textContent.includes('这张是鞋子')`,
                 { timeout: 45000 },
             ),
         );
@@ -164,14 +164,24 @@ export async function quick(ctx, tools) {
                 (await ui.exists('.gear-quick .kind-suit')),
         );
         for (let index = 0; index < 12; index++) await ui.clickLabel('添加宝石行');
+        const layout = await cdp.evaluate(`(() => {
+            const panel = document.querySelector('.gear-quick').closest('.modal-panel');
+            return {
+                height: panel.getBoundingClientRect().height,
+                values: [...panel.querySelectorAll('.value-field')].map(input => {
+                    const style = getComputedStyle(input);
+                    return { digits: style.fontVariantNumeric, align: style.textAlign };
+                }),
+            };
+        })()`);
         t.check(
-            '增添长属性保持弹窗高度和数值字重',
-            await cdp.evaluate(`(() => {
-                const panel = document.querySelector('.modal-panel');
-                return Math.abs(panel.getBoundingClientRect().height - ${quickHeight}) < 1 &&
-                    [...panel.querySelectorAll('.value-field')].every(
-                        (input) => getComputedStyle(input).fontWeight === '700');
-            })()`),
+            '增添长属性保持弹窗高度，数值字段保留等宽数字与右对齐',
+            Math.abs(layout.height - quickHeight) < 1 &&
+                layout.values.length > 0 &&
+                layout.values.every(
+                    ({ digits, align }) => digits.includes('tabular-nums') && align === 'right',
+                ),
+            JSON.stringify(layout),
         );
         t.check(
             '长详情独立滚动，紧凑的快捷添加按钮固定在卡片底部',

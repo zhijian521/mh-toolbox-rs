@@ -78,8 +78,10 @@ export default async function run(ctx) {
                 const rows = [...document.querySelectorAll('.settings-row')];
                 return {
                     cards: document.querySelectorAll('.ledger-section').length,
-                    controls: rows.length === 8 && rows.every(row =>
-                        row.querySelector('.field-label') && row.querySelector('.settings-control')),
+                    controls: rows.map(row => ({
+                        label: row.querySelector('.field-label')?.textContent.trim(),
+                        hasControl: !!row.querySelector('.settings-control'),
+                    })),
                     fastOcr: !!document.querySelector('.ocr-setting [aria-describedby="fast-ocr-help"]'),
                     collapsed: !document.querySelector('.runtime-details')?.open,
                     hasDataPath: document.querySelector('.about')?.textContent.includes('数据目录'),
@@ -87,7 +89,12 @@ export default async function run(ctx) {
             })()`);
             t.check(
                 '设置提供文字识别开关及说明，标签控件对齐',
-                layout.cards === 5 && layout.controls && layout.fastOcr,
+                layout.cards === 5 &&
+                    layout.fastOcr &&
+                    layout.controls.map(({ label }) => label).join('/') ===
+                        '界面/风格/明暗/字体/字号/账本/备份/在线同步/清除' &&
+                    layout.controls.every(({ hasControl }) => hasControl),
+                JSON.stringify(layout.controls),
             );
             t.check(
                 '数据目录直接可见，低频运行信息默认收起',
@@ -118,7 +125,10 @@ export default async function run(ctx) {
             );
             t.check('备份列表合计不超过 5 条', (await ui.count('.backup-list .backup-row')) <= 5);
             await ui.clickLabel('关闭备份列表');
-            t.check('备份窗口正常关闭', !(await ui.exists('[role="dialog"]')));
+            t.check(
+                '备份窗口正常关闭',
+                await ui.waitFor(`!document.querySelector('[role="dialog"]')`),
+            );
         });
 
         await t.step('尚未发布正式版本时检查更新显示正常空态', async () => {
@@ -250,11 +260,15 @@ export default async function run(ctx) {
                     original.labels.every((label, index) => label === styles[index][1]),
             );
             try {
-                await ui.clickText('button.bevel-pill', '账簿');
+                await ui.clickText('[aria-label="风格"] button.bevel-pill', '账簿', {
+                    exact: true,
+                });
                 await sleep(400);
                 const ledger = await readAppearance();
                 for (const [style, label] of styles.slice(1)) {
-                    await ui.clickText('button.bevel-pill', label);
+                    await ui.clickText('[aria-label="风格"] button.bevel-pill', label, {
+                        exact: true,
+                    });
                     await sleep(400);
                     const selected = await readAppearance();
                     t.check(
@@ -294,7 +308,9 @@ export default async function run(ctx) {
                 }
             } finally {
                 await ui.goto('设置');
-                await ui.clickText('button.bevel-pill', original.label);
+                await ui.clickText('[aria-label="风格"] button.bevel-pill', original.label, {
+                    exact: true,
+                });
                 await sleep(400);
                 if (original.storedStyle === null) {
                     await cdp.evaluate(`localStorage.removeItem('mh-theme-style')`);

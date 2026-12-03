@@ -204,10 +204,10 @@ export async function setup(ctx) {
             }
         })()`);
         t.check(
-            '编辑和删除按钮同色，空门派与不同门派底色有区分',
+            '复制、编辑和删除按钮同色，空门派与不同门派底色有区分',
             palettes.every(
                 (schools) =>
-                    schools.every((colors) => colors.length === 2 && new Set(colors).size === 1) &&
+                    schools.every((colors) => colors.length === 3 && new Set(colors).size === 1) &&
                     new Set(schools.map((colors) => colors[0])).size === 3,
             ),
             JSON.stringify(palettes),
@@ -217,13 +217,13 @@ export async function setup(ctx) {
             palettes[0].every((colors, index) => colors[0] !== palettes[1][index][0]),
         );
         t.check(
-            '卡头只保留修改和删除两个入口',
+            '卡头提供复制角色图片、修改和删除',
             await cdp.evaluate(`(() => {
                 const card = [...document.querySelectorAll('.roster .char')]
                     .find((one) => one.textContent.includes('E2E测试角色'));
                 return [...card.querySelectorAll('.head-actions button')]
                     .map((button) => button.getAttribute('aria-label')).join('/') ===
-                    '编辑这个角色/删除这个角色';
+                    '复制角色图片/编辑这个角色/删除这个角色';
             })()`),
         );
     });

@@ -5,8 +5,17 @@ import { createAdminRouter } from './admin.mjs';
 import { readBody, readJson } from './http.mjs';
 import { validateSnapshot, versionData, writeSnapshot } from './ledger.mjs';
 import {
-    ApiError, digest, identifier, issueInvites, nowSeconds, openDatabase, passwordHash, passwordMatches,
-    requireCondition, transaction, validateCredentials,
+    ApiError,
+    digest,
+    identifier,
+    issueInvites,
+    nowSeconds,
+    openDatabase,
+    passwordHash,
+    passwordMatches,
+    requireCondition,
+    transaction,
+    validateCredentials,
 } from './storage.mjs';
 
 const mib = 1024 ** 2;
@@ -26,7 +35,12 @@ function setting(env, key, fallback, maximum) {
 function authSource(request, trustLocalProxy) {
     const peer = request.socket.remoteAddress;
     const forwarded = request.headers['x-sync-client-ip'];
-    if (trustLocalProxy && peer === '127.0.0.1' && typeof forwarded === 'string' && isIP(forwarded)) {
+    if (
+        trustLocalProxy &&
+        peer === '127.0.0.1' &&
+        typeof forwarded === 'string' &&
+        isIP(forwarded)
+    ) {
         return forwarded;
     }
     return peer;
@@ -39,10 +53,14 @@ function deviceTokenHash(request) {
 }
 
 function authenticate(db, request) {
-    const account = db.prepare(`
+    const account = db
+        .prepare(
+            `
         SELECT devices.id AS device, accounts.* FROM devices
         JOIN accounts ON accounts.id = devices.account WHERE token = ? AND expires > ?
-    `).get(deviceTokenHash(request), nowSeconds());
+    `,
+        )
+        .get(deviceTokenHash(request), nowSeconds());
     requireCondition(account, 401, '设备登录已失效，请重新登录');
     return account;
 }
@@ -53,13 +71,23 @@ function state(db, account) {
         username: account.name,
         admin: Boolean(account.admin),
         device: account.device,
-        versions: db.prepare(`
+        versions: db
+            .prepare(
+                `
             SELECT version, digest, created, counts FROM snapshots WHERE account = ? ORDER BY version DESC
-        `).all(account.id).map(versionData),
-        devices: db.prepare('SELECT id, name FROM devices WHERE account = ? AND expires > ? ORDER BY name')
+        `,
+            )
+            .all(account.id)
+            .map(versionData),
+        devices: db
+            .prepare('SELECT id, name FROM devices WHERE account = ? AND expires > ? ORDER BY name')
             .all(account.id, now),
         invites: account.admin
-            ? db.prepare('SELECT id, expires * 1000 AS expiresAt FROM invites WHERE expires > ? ORDER BY expires').all(now)
+            ? db
+                  .prepare(
+                      'SELECT id, expires * 1000 AS expiresAt FROM invites WHERE expires > ? ORDER BY expires',
+                  )
+                  .all(now)
             : [],
     };
 }
@@ -67,8 +95,14 @@ function state(db, account) {
 function registerAccount(db, limits, name, hash, invite) {
     const { total } = db.prepare('SELECT count(*) AS total FROM accounts WHERE admin = 0').get();
     requireCondition(total < limits.accounts, 409, '受邀账号名额已满');
-    requireCondition(!db.prepare('SELECT 1 FROM accounts WHERE name = ?').get(name), 409, '用户名已被使用');
-    const claimed = db.prepare('DELETE FROM invites WHERE code = ? AND expires > ?').run(invite, nowSeconds());
+    requireCondition(
+        !db.prepare('SELECT 1 FROM accounts WHERE name = ?').get(name),
+        409,
+        '用户名已被使用',
+    );
+    const claimed = db
+        .prepare('DELETE FROM invites WHERE code = ? AND expires > ?')
+        .run(invite, nowSeconds());
     requireCondition(claimed.changes === 1, 400, '邀请码无效、已过期或已使用');
     const id = identifier();
     db.prepare('INSERT INTO accounts (id, name, password) VALUES (?, ?, ?)').run(id, name, hash);
@@ -78,16 +112,24 @@ function registerAccount(db, limits, name, hash, invite) {
 function issueDevice(db, account, device, limit, replaceOldDevices = false) {
     const now = nowSeconds();
     db.prepare('DELETE FROM devices WHERE account = ? AND expires <= ?').run(account, now);
-    const { total } = db.prepare('SELECT count(*) AS total FROM devices WHERE account = ?').get(account);
+    const { total } = db
+        .prepare('SELECT count(*) AS total FROM devices WHERE account = ?')
+        .get(account);
     if (total >= limit) {
         requireCondition(replaceOldDevices, 409, '设备名额已满，请退出旧电脑或确认替换旧登录');
-        db.prepare(`DELETE FROM devices WHERE account = ? AND id IN (
+        db.prepare(
+            `DELETE FROM devices WHERE account = ? AND id IN (
             SELECT id FROM devices WHERE account = ? ORDER BY expires, rowid LIMIT ?
-        )`).run(account, account, total - limit + 1);
+        )`,
+        ).run(account, account, total - limit + 1);
     }
     const token = randomBytes(32).toString('base64url');
     db.prepare('INSERT INTO devices VALUES (?, ?, ?, ?, ?)').run(
-        identifier(), account, device, digest(token), now + deviceTtl,
+        identifier(),
+        account,
+        device,
+        digest(token),
+        now + deviceTtl,
     );
     return { token, account };
 }
@@ -119,7 +161,8 @@ function accountRoute(db, request, path, limits) {
     }
     const download = /^\/v1\/snapshot\/([1-9][0-9]{0,14})$/u.exec(path);
     if (method === 'GET' && download) {
-        const row = db.prepare('SELECT payload FROM snapshots WHERE account = ? AND version = ?')
+        const row = db
+            .prepare('SELECT payload FROM snapshots WHERE account = ? AND version = ?')
             .get(account.id, Number(download[1]));
         requireCondition(row, 404, '该版本已清理，请刷新版本列表');
         return row.payload;
@@ -138,7 +181,10 @@ function send(response, status, value) {
     response.end(body);
 }
 
-export function createSyncServer({ env = process.env, directory = env.MH_SYNC_DATA || undefined } = {}) {
+export function createSyncServer({
+    env = process.env,
+    directory = env.MH_SYNC_DATA || undefined,
+} = {}) {
     const limits = {
         accounts: setting(env, 'MH_SYNC_ACCOUNTS', 10, 1000),
         devices: setting(env, 'MH_SYNC_DEVICES', 3, 20),
@@ -172,16 +218,26 @@ export function createSyncServer({ env = process.env, directory = env.MH_SYNC_DA
         }
     }
 
-    const admin = createAdminRouter({ db, limits, origin: env.MH_SYNC_ADMIN_ORIGIN, hashPassword, withSnapshotWork });
+    const admin = createAdminRouter({
+        db,
+        limits,
+        origin: env.MH_SYNC_ADMIN_ORIGIN,
+        hashPassword,
+        withSnapshotWork,
+    });
     const accountByName = db.prepare('SELECT id, password FROM accounts WHERE name = ?');
 
     async function login(request, registering, replaceOldDevices) {
         const time = performance.now();
         const source = authSource(request, trustLocalProxy);
-        while (authAttempts.length && time - authAttempts[0].time >= authWindowMs) authAttempts.shift();
+        while (authAttempts.length && time - authAttempts[0].time >= authWindowMs)
+            authAttempts.shift();
         const sourceAttempts = authAttempts.filter((attempt) => attempt.source === source).length;
-        requireCondition(sourceAttempts < authSourceLimit && authAttempts.length < authGlobalLimit,
-            429, '登录或注册尝试过多，请稍后重试');
+        requireCondition(
+            sourceAttempts < authSourceLimit && authAttempts.length < authGlobalLimit,
+            429,
+            '登录或注册尝试过多，请稍后重试',
+        );
         authAttempts.push({ source, time });
         const { username, password, device, invite } = await readJson(request);
         validateCredentials(username, password);
@@ -190,18 +246,34 @@ export function createSyncServer({ env = process.env, directory = env.MH_SYNC_DA
         let inviteHash;
         let account;
         if (registering) {
-            requireCondition(typeof invite === 'string' && invite.length === 32 && !/[^A-Za-z0-9_-]/u.test(invite), 400, '邀请码无效或已使用');
+            requireCondition(
+                typeof invite === 'string' &&
+                    invite.length === 32 &&
+                    !/[^A-Za-z0-9_-]/u.test(invite),
+                400,
+                '邀请码无效或已使用',
+            );
             inviteHash = digest(invite);
-            const exists = db.prepare('SELECT 1 FROM invites WHERE code = ? AND expires > ?').get(inviteHash, nowSeconds());
+            const exists = db
+                .prepare('SELECT 1 FROM invites WHERE code = ? AND expires > ?')
+                .get(inviteHash, nowSeconds());
             requireCondition(exists, 400, '邀请码无效、已过期或已使用');
         } else {
             account = accountByName.get(username);
         }
 
-        const salt = registering ? undefined : (account?.password.subarray(0, 16) ?? Buffer.alloc(16));
+        const salt = registering
+            ? undefined
+            : (account?.password.subarray(0, 16) ?? Buffer.alloc(16));
         const hash = await hashPassword(password, salt);
         return transaction(db, true, () => {
-            if (registering) return issueDevice(db, registerAccount(db, limits, username, hash, inviteHash), device, limits.devices);
+            if (registering)
+                return issueDevice(
+                    db,
+                    registerAccount(db, limits, username, hash, inviteHash),
+                    device,
+                    limits.devices,
+                );
             // A console recovery can change the credentials while the password is being hashed.
             const current = accountByName.get(username);
             requireCondition(passwordMatches(current, hash), 401, '用户名或密码不正确');
@@ -225,15 +297,27 @@ export function createSyncServer({ env = process.env, directory = env.MH_SYNC_DA
         const { version } = await readJson(request);
         return withSnapshotWork(async () => {
             const account = authenticate(db, request);
-            requireCondition(Number.isSafeInteger(version) && version > 0 && version < account.head, 400, '请选择历史版本');
-            const row = db.prepare('SELECT payload, digest FROM snapshots WHERE account = ? AND version = ?')
+            requireCondition(
+                Number.isSafeInteger(version) && version > 0 && version < account.head,
+                400,
+                '请选择历史版本',
+            );
+            const row = db
+                .prepare('SELECT payload, digest FROM snapshots WHERE account = ? AND version = ?')
                 .get(account.id, version);
             requireCondition(row, 404, '该版本已清理，请刷新版本列表');
             const snapshot = await validateSnapshot(Buffer.from(row.payload));
             requireCondition(snapshot.digest === row.digest, 400, '历史版本账本校验失败');
             return transaction(db, true, () => {
                 const current = authenticate(db, request);
-                return writeSnapshot(db, current, request.headers['x-sync-base'], snapshot, limits, { restore: true });
+                return writeSnapshot(
+                    db,
+                    current,
+                    request.headers['x-sync-base'],
+                    snapshot,
+                    limits,
+                    { restore: true },
+                );
             });
         });
     }
@@ -252,10 +336,13 @@ export function createSyncServer({ env = process.env, directory = env.MH_SYNC_DA
         }
         if (request.method === 'PUT' && path === '/v1/snapshot') return upload(request);
         if (request.method === 'POST' && path === '/v1/restore') return restore(request);
-        return transaction(db, request.method !== 'GET', () => accountRoute(db, request, path, limits));
+        return transaction(db, request.method !== 'GET', () =>
+            accountRoute(db, request, path, limits),
+        );
     }
 
-    const server = createServer({ headersTimeout: 10_000, requestTimeout: 30_000, connectionsCheckingInterval: 1000 },
+    const server = createServer(
+        { headersTimeout: 10_000, requestTimeout: 30_000, connectionsCheckingInterval: 1000 },
         async (request, response) => {
             try {
                 const path = request.url.split('?', 1)[0];

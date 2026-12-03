@@ -324,8 +324,11 @@ export default async function runOnline(ctx) {
 
         const charts = await cdp.evaluate(`(() => {
                 return [...document.querySelectorAll('.chart-block')].map((block) => ({
-                    head: (block.querySelector('h3')?.textContent || '').trim(),
-                    bottomPadding: parseFloat(getComputedStyle(block.closest('.ledger-section')).paddingBottom),
+                    head: block.querySelector('.section-head > h2')?.textContent.trim(),
+                    padding: (() => {
+                        const style = getComputedStyle(block);
+                        return [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft];
+                    })(),
                     height: block.querySelector('.chart').getBoundingClientRect().height,
                     hiddenScroll: (() => {
                         const scroll = getComputedStyle(block.querySelector('.chart-scroll'));
@@ -366,8 +369,8 @@ export default async function runOnline(ctx) {
             charts.every((one) => Math.abs(one.height - 220) < 1 && one.hiddenScroll),
         );
         t.check(
-            '每日走势外卡底部与总览同为 8px 留白',
-            charts.every((one) => one.bottomPadding === 8),
+            '每日走势外卡四边共用 16px 图表卡片留白',
+            charts.every((one) => one.padding.every((value) => value === '16px')),
         );
         t.check(
             '绘图区立体边沿覆盖在固定纵轴之上且不拦截操作',
@@ -561,7 +564,8 @@ export default async function runOnline(ctx) {
             await cdp.evaluate(`(() => {
             const frame = document.querySelector('.online-records .record-table-frame');
             return !!frame?.querySelector('.income-log-scroll .record-empty') &&
-                !frame.classList.contains('is-empty') &&
+                frame.classList.contains('is-empty') &&
+                getComputedStyle(frame.querySelector('.income-log-scroll')).overflowY === 'auto' &&
                 !!document.querySelector('.online-records .text-btn[aria-label="清空筛选"]');
         })()`),
         );

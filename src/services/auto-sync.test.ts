@@ -56,7 +56,8 @@ describe('自动同步调度', () => {
     });
 
     it('默认关闭，弹窗关闭后等账本落盘再上传，并重试失败的同步', async () => {
-        const { clearAutoSync, pauseAutoSync, setAutoSync, startAutoSync } = await import('./auto-sync');
+        const { clearAutoSync, pauseAutoSync, setAutoSync, startAutoSync } =
+            await import('./auto-sync');
         startAutoSync();
         await vi.advanceTimersByTimeAsync(5_000);
         expect(mocks.prepareLedgerSnapshot).not.toHaveBeenCalled();
@@ -92,7 +93,8 @@ describe('自动同步调度', () => {
     });
 
     it('保存后立即离开会跳过五秒防抖，等待一次快速上传', async () => {
-        const { finishAutoSync, hasPendingAutoSync, setAutoSync, startAutoSync } = await import('./auto-sync');
+        const { finishAutoSync, hasPendingAutoSync, setAutoSync, startAutoSync } =
+            await import('./auto-sync');
         startAutoSync();
         setAutoSync('tester');
         await vi.advanceTimersByTimeAsync(5_000);
@@ -109,7 +111,8 @@ describe('自动同步调度', () => {
 
     it('离开时网络卡住，最多等待三秒并保留云端待同步状态', async () => {
         mocks.syncAutomatically.mockReturnValue(new Promise(() => {}));
-        const { finishAutoSync, hasPendingAutoSync, setAutoSync, startAutoSync } = await import('./auto-sync');
+        const { finishAutoSync, hasPendingAutoSync, setAutoSync, startAutoSync } =
+            await import('./auto-sync');
         startAutoSync();
         setAutoSync('tester');
         const leaving = finishAutoSync();

@@ -29,7 +29,6 @@ const keyword = ref('');
 const category = ref('');
 const catalogOpen = ref(true);
 const sorting = ref(false);
-const editorRoot = ref<HTMLElement | null>(null);
 const selectedList = ref<HTMLOListElement | null>(null);
 const status = ref('');
 const sortHintId = `shortcut-sort-${useId()}`;
@@ -73,8 +72,7 @@ const plugins: DragDropManagerInput['plugins'] = (defaults) => [
     ...defaults.filter((plugin) => plugin !== Feedback),
     Feedback.configure({
         feedback: 'clone',
-        // 浮起项留在弹窗内，保留主题继承及焦点边界；自动滚动和降动效由库处理。
-        rootElement: () => editorRoot.value ?? document.body,
+        // 让拖动反馈沿用列表祖先，避免占位被移动到弹窗根节点。
         dropAnimation: { duration: 200, easing: 'ease-out' },
     }),
 ];
@@ -143,7 +141,6 @@ function cancelDrag(event: KeyboardEvent) {
             @drag-end="endDrag"
         >
             <div
-                ref="editorRoot"
                 class="shortcut-editor"
                 :class="{ 'catalog-closed': !catalogOpen, 'is-sorting': sorting }"
                 @keydown.capture="cancelDrag"

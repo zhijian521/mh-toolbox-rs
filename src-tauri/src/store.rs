@@ -1092,7 +1092,8 @@ pub(crate) fn replace_backup(
     file: crate::backup::BackupFile,
     startup: bool,
 ) -> Result<Counts, String> {
-    replace_backup_guarded(conn, file, startup, None, mark_local_replacement).map(|(counts, ())| counts)
+    replace_backup_guarded(conn, file, startup, None, mark_local_replacement)
+        .map(|(counts, ())| counts)
 }
 
 pub(crate) type LedgerGuard<'a> = &'a dyn Fn(&Connection) -> Result<(), String>;

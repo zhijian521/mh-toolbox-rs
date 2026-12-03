@@ -31,7 +31,11 @@ export type SyncState = {
 };
 
 type Preview = { local: string; head: string };
-type Login = SyncConnection & { password: string; invite: string | null; replaceOldDevices: boolean };
+type Login = SyncConnection & {
+    password: string;
+    invite: string | null;
+    replaceOldDevices: boolean;
+};
 type LoginResult = { status: 'connected'; connection: SyncConnection } | { status: 'deviceLimit' };
 type SyncReceipt = { version: SyncVersion; warning: string | null };
 type DownloadReceipt = SyncReceipt & {
@@ -45,13 +49,22 @@ export type AutomaticSyncResult =
     | { status: 'downloaded'; receipt: DownloadReceipt };
 
 export const syncAutomatically = (username: string, startup: boolean, quick = false) =>
-    commands.cloudSync({ action: 'automatic', username, startup, quick }) as Promise<AutomaticSyncResult>;
+    commands.cloudSync({
+        action: 'automatic',
+        username,
+        startup,
+        quick,
+    }) as Promise<AutomaticSyncResult>;
 
 export const syncConnection = () =>
     commands.cloudSync({ action: 'connection' }) as Promise<SyncAccess>;
 
 export const syncLogin = (login: Login) =>
-    commands.cloudSync({ action: 'login', ...login, device: 'Windows 电脑' }) as Promise<LoginResult>;
+    commands.cloudSync({
+        action: 'login',
+        ...login,
+        device: 'Windows 电脑',
+    }) as Promise<LoginResult>;
 
 export const syncState = () =>
     withLedgerReplacement(
