@@ -7,8 +7,10 @@ import { useFontScale } from './composables/use-font-scale';
 import { useFontFamily } from './composables/use-font-family';
 import { useTheme } from './composables/use-theme';
 import { askConfirm } from './composables/use-confirm';
+import { confirmAutoSyncBeforeLeaving } from './composables/use-auto-sync-leave';
 import { confirmDiscardDrafts } from './composables/use-draft-guard';
 import { guardWindowClose, notifyAppReady } from './services/desktop';
+import { startAutoSync } from './services/auto-sync';
 import { flushPendingWrites } from './services/persist';
 import { router } from './router';
 import type { StartupNotice } from './services/legacy-startup';
@@ -84,6 +86,7 @@ void startup.then(async (data) => {
         await nextTick();
         await afterPaint();
         void notifyAppReady();
+        startAutoSync();
         if (startupNotice) {
             void askConfirm({ ...startupNotice, confirmText: '知道了', cancelText: '' });
         }
@@ -98,7 +101,7 @@ void guardWindowClose(async () => {
     const data = await startup;
     const synced = data ? await data.flushDailySync() : true;
     const written = await flushPendingWrites();
-    if (synced && written) return true;
+    if (synced && written) return confirmAutoSyncBeforeLeaving('退出');
     return askConfirm({
         danger: true,
         title: '仍有改动未保存，退出吗？',

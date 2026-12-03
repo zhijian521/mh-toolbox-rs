@@ -18,6 +18,8 @@ export default tseslint.config(
             'dist/**',
             'node_modules/**',
             'src-tauri/**',
+            'sync-server/data/**',
+            'sync-server/private/**',
             // tauri-specta 生成的命令绑定，不是手写代码（与 .prettierignore 同一条）
             'src/services/bindings.ts',
             '.runtime/**',
@@ -123,7 +125,12 @@ export default tseslint.config(
 
     // ---------- 根配置与脚本：Node 环境 ----------
     {
-        files: ['*.config.{ts,js,mjs}', 'scripts/**/*.{js,mjs}', 'tools/**/*.{js,mjs}'],
+        files: [
+            '*.config.{ts,js,mjs}',
+            'scripts/**/*.{js,mjs}',
+            'tools/**/*.{js,mjs}',
+            'sync-server/**/*.mjs',
+        ],
         languageOptions: {
             globals: { ...globals.node },
         },
@@ -140,7 +147,7 @@ export default tseslint.config(
     // 上一块给整个 `tools/**` 装了 Node 全局，在这里是错的：`window` 会被报 no-undef。
     // 按运行环境分组（而不是按目录），这条覆盖必须放在 Node 那块**之后**才会生效。
     {
-        files: ['tools/probe/fixtures/**/*.js'],
+        files: ['tools/probe/fixtures/**/*.js', 'sync-server/admin/*.mjs'],
         languageOptions: {
             globals: { ...globals.browser },
         },

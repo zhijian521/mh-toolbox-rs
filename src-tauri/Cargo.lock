@@ -2306,12 +2306,14 @@ name = "mh-toolbox-rs"
 version = "1.5.1"
 dependencies = [
  "base64 0.21.7",
+ "flate2",
  "image",
  "ort",
  "paddle-ocr-rs",
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2",
  "specta",
  "specta-typescript",
  "tauri",
@@ -2319,6 +2321,9 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-specta",
  "tauri-winrt-notification",
+ "tempfile",
+ "ureq",
+ "url",
  "windows",
 ]
 

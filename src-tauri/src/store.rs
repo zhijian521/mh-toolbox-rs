@@ -295,24 +295,28 @@ pub(crate) fn backup(conn: &Connection) -> Result<crate::backup::BackupFile, Str
     let tx = conn
         .unchecked_transaction()
         .map_err(|error| error.to_string())?;
-    let income = load_income(&tx)?;
-    let online = load_online(&tx)?;
-    let file = crate::backup::BackupFile {
+    let file = read_backup(&tx)?;
+    tx.commit().map_err(|error| error.to_string())?;
+    Ok(file)
+}
+
+pub(crate) fn read_backup(conn: &Connection) -> Result<crate::backup::BackupFile, String> {
+    let income = load_income(conn)?;
+    let online = load_online(conn)?;
+    Ok(crate::backup::BackupFile {
         format: crate::backup::FORMAT,
         app: crate::backup::APP_TAG.to_string(),
         exported_at: crate::backup::now_ms(),
-        characters: load_records(&tx, &CHARACTERS)?,
-        prices: load_items(&tx)?,
+        characters: load_records(conn, &CHARACTERS)?,
+        prices: load_items(conn)?,
         income: income.entries,
         quick_prices: income.prices,
-        accounts: load_accounts(&tx)?,
-        goals: load_records(&tx, &GOALS)?,
-        warehouse: load_records(&tx, &WAREHOUSE)?,
+        accounts: load_accounts(conn)?,
+        goals: load_records(conn, &GOALS)?,
+        warehouse: load_records(conn, &WAREHOUSE)?,
         online: online.sessions,
         card_settings: online.settings,
-    };
-    tx.commit().map_err(|error| error.to_string())?;
-    Ok(file)
+    })
 }
 
 /// 保留包含 WAL 已提交内容的完整原库，不解析业务 JSON，供损坏记录恢复前留底。
@@ -599,6 +603,19 @@ fn add_column_if_missing(
     )
     .map_err(|error| format!("给 {table} 补 {column} 列失败：{error}"))?;
     Ok(true)
+}
+
+/// 本机上一次主动替换整本账的标记。
+pub(crate) fn local_replacement(conn: &Connection) -> Result<Option<String>, String> {
+    read_meta(conn, "localLedgerReplacement")
+}
+
+/// 与整账替换同事务更新，不进入导出文件或云端快照。
+pub(crate) fn mark_local_replacement(conn: &Connection) -> Result<(), String> {
+    let revision: String = conn
+        .query_row("SELECT lower(hex(randomblob(16)))", [], |row| row.get(0))
+        .map_err(|error| format!("无法记录本机账本替换：{error}"))?;
+    write_meta(conn, "localLedgerReplacement", &revision)
 }
 
 /// 读库里的 `meta` 值。没有就返回 `None`。
@@ -1069,11 +1086,24 @@ fn replace_records(
 }
 
 /// 全部领域在同一事务中替换；旧备份缺少仓库时明确恢复为空仓库。
+#[cfg(test)]
 pub(crate) fn replace_backup(
     conn: &mut Connection,
     file: crate::backup::BackupFile,
     startup: bool,
 ) -> Result<Counts, String> {
+    replace_backup_guarded(conn, file, startup, None, mark_local_replacement).map(|(counts, ())| counts)
+}
+
+pub(crate) type LedgerGuard<'a> = &'a dyn Fn(&Connection) -> Result<(), String>;
+
+pub(crate) fn replace_backup_guarded<T>(
+    conn: &mut Connection,
+    file: crate::backup::BackupFile,
+    startup: bool,
+    guard: Option<LedgerGuard<'_>>,
+    read_applied: impl FnOnce(&Connection) -> Result<T, String>,
+) -> Result<(Counts, T), String> {
     let crate::backup::BackupFile {
         characters,
         prices,
@@ -1087,12 +1117,15 @@ pub(crate) fn replace_backup(
         ..
     } = file;
     let tx = conn
-        .transaction_with_behavior(if startup {
+        .transaction_with_behavior(if startup || guard.is_some() {
             rusqlite::TransactionBehavior::Immediate
         } else {
             rusqlite::TransactionBehavior::Deferred
         })
         .map_err(|error| format!("开事务失败：{error}"))?;
+    if let Some(check) = guard {
+        check(&tx)?;
+    }
     if startup
         && (read_meta(&tx, "legacyStartup")?.as_deref() != Some("checked")
             || !ledger_is_empty(&tx)?)
@@ -1122,8 +1155,9 @@ pub(crate) fn replace_backup(
     if startup {
         write_meta(&tx, "legacyStartup", "imported")?;
     }
+    let applied = read_applied(&tx)?;
     tx.commit().map_err(|error| format!("提交失败：{error}"))?;
-    Ok(counts)
+    Ok((counts, applied))
 }
 
 /* ======================================================================
@@ -1327,6 +1361,7 @@ fn clear_records(conn: &mut Connection) -> Result<Counts, String> {
     /* 这里**故意没有** `DELETE FROM meta`。`meta` 存的是关于库的状态而不是账本本身：
      * `schemaVersion`（删了 `init` 会补回「当前版本」，没有意义），以及将来任何
      * 「这件事做过没有」的标记（删了就等于让它重做一遍）。 */
+    mark_local_replacement(&tx)?;
     tx.commit().map_err(|error| format!("提交失败：{error}"))?;
     Ok(Counts {
         characters: characters as i64,

@@ -163,6 +163,10 @@ export default async function run(ctx) {
                     note.includes(one),
                 ),
             );
+            t.check(
+                '清除确认说明作用于本机并暂停同步',
+                note.includes('本机') && note.includes('自动同步会暂停'),
+            );
             const origin = await cdp.timeOrigin();
             await ui.clickText('[role="dialog"] button', '清除', { exact: true });
             await cdp.waitForReload(origin);

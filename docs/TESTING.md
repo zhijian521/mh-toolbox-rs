@@ -128,6 +128,10 @@ npm run test:rust -- ocr::tests::pipeline_runs_on_a_synthetic_frame -- --exact
 该项只检查 Windows OCR 备用链路，不代表随包 PaddleOCR 的识别效果。
 前台游戏实验仍按源码 ignore 标记手动执行；云端通过不替代真窗口与正式安装包验收。
 
+### 在线同步
+
+从 `sync-server` 目录使用 Node.js 24 运行 `npm test`，使用临时 HTTP 服务和隔离的临时库，覆盖邀请码并发核销、账号与设备隔离、名额恢复、条件上传、云端历史恢复、后台认证与同源限制、批量发码配额、管理员密码恢复、来源限流、管理导入导出与坏账本拒绝。根目录的 Vitest 与 Node 服务端用例分开执行。桌面端的 SQLite 事务保护归入 `store::tests`，整账替换标记、快照顺序、自动同步的方向和拉取后的实际落库摘要归入 `cloud_sync::tests`。客户端的启动拉取调度、保存后上传、离开前的限时等待、失败重试与手动弹窗互斥归入 `src/services/auto-sync.test.ts`。两台 Windows 客户端和 HTTPS 服务器的完整路径按 [在线同步服务](../sync-server/README.md#指定验证) 手动检查。
+
 ## 窗口烟测分区
 
 先启动 debug 真窗口，在「设置 → 外观 → 界面」切换到经典账簿，再按需要执行：

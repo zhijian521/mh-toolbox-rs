@@ -373,6 +373,17 @@ fn replace_backup_with(
     file: BackupFile,
     startup: bool,
 ) -> Result<ImportSummary, String> {
+    replace_backup_guarded(app, file, startup, None, store::mark_local_replacement)
+        .map(|(summary, ())| summary)
+}
+
+pub(crate) fn replace_backup_guarded<T>(
+    app: &AppHandle,
+    file: BackupFile,
+    startup: bool,
+    guard: Option<store::LedgerGuard<'_>>,
+    read_applied: impl FnOnce(&rusqlite::Connection) -> Result<T, String>,
+) -> Result<(ImportSummary, T), String> {
     /* 校验放在备份和替换之前：与直接保存共用身份规则，不补造 ID 或合并重复记录。 */
     let truncation = validate_backup(&file)?;
 
@@ -402,15 +413,16 @@ fn replace_backup_with(
     let backup_path = saved.display().to_string();
     let mut conn =
         store::open(app).map_err(|error| format!("{error}；替换前的数据已备份到 {backup_path}"))?;
-    let counts = store::replace_backup(&mut conn, file, startup)
-        .map_err(|error| format!("{error}；替换前的数据已备份到 {backup_path}"))?;
+    let (counts, applied) =
+        store::replace_backup_guarded(&mut conn, file, startup, guard, read_applied)
+            .map_err(|error| format!("{error}；替换前的数据已备份到 {backup_path}"))?;
 
     if can_prune {
         if let Ok(entries) = backup_entries(&dir) {
             prune_backups(&dir, &entries);
         }
     }
-    Ok(ImportSummary {
+    let summary = ImportSummary {
         warehouse: counts.warehouse,
         characters: counts.characters,
         prices: counts.prices,
@@ -421,7 +433,8 @@ fn replace_backup_with(
         truncated: truncation.points_dropped,
         truncated_items: truncation.items_over_limit,
         backup_path,
-    })
+    };
+    Ok((summary, applied))
 }
 
 /// 旧版读取只返回原文；预览与确认期间不写入账本。
@@ -982,6 +995,10 @@ struct Truncation {
 /// 返回的那份 `Truncation` 只在**校验通过**之后有意义：导入照做，只是界面该提一句
 /// 「有 3 件物品共 100 条点位会在下次保存时被裁掉」。
 /// 所有业务集合先检查身份，再进入备份与替换事务，避免 OR REPLACE 静默吞行。
+pub(crate) fn validate_sync_file(file: &BackupFile) -> Result<(), String> {
+    validate_backup(file).map(|_| ())
+}
+
 fn validate_backup(file: &BackupFile) -> Result<Truncation, String> {
     let truncation = validate(&file.characters, &file.prices)?;
     validate_ids(file.income.iter().map(|one| one.id.as_str()), "收益流水")?;

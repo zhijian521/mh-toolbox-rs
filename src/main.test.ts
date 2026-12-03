@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
     close: vi.fn(),
     confirm: vi.fn(),
     ready: vi.fn(),
+    startAutoSync: vi.fn(),
+    finishAutoSync: vi.fn(),
 }));
 vi.mock('vue', async (original) => ({
     ...(await original<typeof import('vue')>()),
@@ -28,6 +30,10 @@ vi.mock('./services/desktop', () => ({
     notifyAppReady: mocks.ready,
 }));
 vi.mock('./services/persist', () => ({ flushPendingWrites: mocks.flush }));
+vi.mock('./services/auto-sync', () => ({ startAutoSync: mocks.startAutoSync }));
+vi.mock('./composables/use-auto-sync-leave', () => ({
+    confirmAutoSyncBeforeLeaving: mocks.finishAutoSync,
+}));
 vi.mock('./composables/use-confirm', () => ({ askConfirm: mocks.confirm }));
 vi.mock('./composables/use-theme', () => ({ useTheme: vi.fn() }));
 vi.mock('./composables/use-font-scale', () => ({ useFontScale: vi.fn() }));
@@ -55,6 +61,7 @@ beforeEach(() => {
     mocks.initialize.mockResolvedValue(undefined);
     mocks.sync.mockResolvedValue(true);
     mocks.flush.mockResolvedValue(true);
+    mocks.finishAutoSync.mockResolvedValue(true);
 });
 
 afterEach(() => {
@@ -79,6 +86,7 @@ describe('分阶段启动', () => {
         expect(render().props?.loading).toBe(false);
         expect(mocks.confirm).not.toHaveBeenCalled();
         await paint();
+        expect(mocks.startAutoSync).toHaveBeenCalledOnce();
         expect(mocks.confirm).toHaveBeenCalledWith({
             ...notice,
             confirmText: '知道了',

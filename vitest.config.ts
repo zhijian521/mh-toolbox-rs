@@ -7,7 +7,7 @@ export default mergeConfig(
     defineConfig({
         test: {
             setupFiles: ['src/services/game-data.fixture.ts'],
-            exclude: ['**/node_modules/**', '**/dist/**', '**/.runtime/**'],
+            exclude: ['**/node_modules/**', '**/dist/**', '**/.runtime/**', 'sync-server/**'],
         },
     }),
 );

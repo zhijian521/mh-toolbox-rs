@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>同步管理 · 梦幻养老助手</title>
+        <link rel="stylesheet" href="/admin/style.css" />
+        <script type="module" src="/admin/app.mjs"></script>
+    </head>
+    <body>
+        <header class="masthead">
+            <div>
+                <p class="brand">梦幻养老助手</p>
+                <h1>同步管理</h1>
+            </div>
+            <div id="session" class="actions" hidden>
+                <span id="admin-name"></span>
+                <button type="button" id="logout" class="quiet">退出登录</button>
+            </div>
+        </header>
+        <main>
+            <p id="notice" class="notice" role="status" aria-live="polite" hidden></p>
+            <section id="login" class="panel login" hidden>
+                <h2>管理员登录</h2>
+                <form id="login-form" method="post" autocomplete="on">
+                    <label>用户名 <input name="username" autocomplete="username" maxlength="32" required /></label>
+                    <label>密码 <input name="password" type="password" autocomplete="current-password" maxlength="256" required /></label>
+                    <button type="submit" class="primary">登录</button>
+                </form>
+            </section>
+            <div id="dashboard" hidden>
+                <dl class="stats">
+                    <div><dt>用户账号</dt><dd id="account-count"></dd></div>
+                    <div><dt>账本版本</dt><dd id="version-count"></dd></div>
+                    <div><dt>账本占用</dt><dd id="storage"></dd></div>
+                    <div><dt>可发邀请码</dt><dd id="available"></dd></div>
+                </dl>
+                <div class="columns">
+                    <section class="panel" aria-labelledby="users-title">
+                        <div class="panel-heading"><h2 id="users-title">用户与账本</h2><button type="button" id="refresh">刷新</button></div>
+                        <label class="filter">搜索用户名 <input type="search" id="filter" placeholder="输入用户名" /></label>
+                        <div class="table-wrap" tabindex="0" aria-label="用户列表">
+                            <table><thead><tr><th scope="col">账号</th><th scope="col">设备</th><th scope="col">当前版本</th><th scope="col">更新于</th></tr></thead><tbody id="accounts"></tbody></table>
+                        </div>
+                        <div id="ledger" class="detail" hidden>
+                            <div class="panel-heading">
+                                <h3 id="ledger-title"></h3>
+                                <div class="actions">
+                                    <button type="button" id="choose-file">导入账本</button>
+                                    <button type="button" id="reset-user-password" class="quiet" hidden>重置密码</button>
+                                    <input id="file" type="file" accept=".json,application/json" hidden />
+                                </div>
+                            </div>
+                            <p id="ledger-empty" class="muted" hidden>该用户还没有云端账本。</p>
+                            <ul id="versions" class="versions"></ul>
+                        </div>
+                    </section>
+                    <section class="panel" aria-labelledby="invites-title">
+                        <h2 id="invites-title">一次性邀请码</h2>
+                        <form id="invite-form" class="invite-form" method="post">
+                            <label>生成数量 <input id="invite-count" type="number" min="1" max="50" value="1" required /></label>
+                            <button type="submit" class="primary">批量生成</button>
+                        </form>
+                        <div id="issued" class="issued" hidden>
+                            <label>本批邀请码<textarea id="codes" rows="4" readonly></textarea></label>
+                            <div class="actions"><button type="button" id="copy">复制全部</button><button type="button" id="clear-codes" class="quiet">收起</button></div>
+                        </div>
+                        <h3>未使用</h3>
+                        <ul id="invites" class="invites"></ul>
+                    </section>
+                </div>
+            </div>
+            <dialog id="confirm" aria-labelledby="confirm-title">
+                <h2 id="confirm-title">导入云端账本</h2>
+                <p id="confirm-text"></p>
+                <div class="actions">
+                    <button type="button" id="cancel-import">取消</button>
+                    <button type="button" id="confirm-import" class="primary">确认导入</button>
+                </div>
+            </dialog>
+            <dialog id="password-reset" aria-labelledby="password-reset-title">
+                <h2 id="password-reset-title">重置用户密码</h2>
+                <p id="password-reset-message"></p>
+                <div id="password-reset-result" hidden>
+                    <label>新密码 <input id="password-reset-value" type="text" readonly autocomplete="off" spellcheck="false" /></label>
+                    <p id="password-reset-status" class="muted" role="status"></p>
+                </div>
+                <div class="actions">
+                    <button type="button" id="cancel-password-reset" autofocus>取消</button>
+                    <button type="button" id="confirm-password-reset" class="primary">生成新密码</button>
+                    <button type="button" id="copy-reset-password" class="primary" hidden>复制密码</button>
+                </div>
+            </dialog>
+        </main>
+    </body>
+</html>

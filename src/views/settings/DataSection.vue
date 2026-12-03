@@ -5,6 +5,7 @@ import SlotButton from '../../components/SlotButton.vue';
 import SettingsRow from './SettingsRow.vue';
 import { importLegacyLedger } from './import-legacy-ledger';
 import BackupHistory from './BackupHistory.vue';
+import SyncDialog from './SyncDialog.vue';
 import { backupTime, useBackups } from './use-backups';
 import { useLedgerOperations } from './use-ledger-operations';
 import { hasDesktop } from '../../services/desktop';
@@ -20,6 +21,7 @@ const dataBusy = defineModel<boolean>('busy', { required: true });
 const { busy: operationBusy, message, messageKind, warning, run } = useLedgerOperations();
 watch(operationBusy, (value) => (dataBusy.value = value), { flush: 'sync' });
 const backupsOpen = ref(false);
+const syncOpen = ref(false);
 const desktop = hasDesktop();
 const {
     entries,
@@ -41,7 +43,7 @@ function restore(entry: BackupEntry) {
         confirm: {
             danger: true,
             title: '恢复这份备份并替换当前账本？',
-            note: `${new Date(entry.createdAt).toLocaleString('zh-CN')} 的全部账本数据将覆盖当前内容，恢复前会自动另存当前账本。`,
+            note: `${new Date(entry.createdAt).toLocaleString('zh-CN')} 的账本将覆盖本机内容。恢复前自动备份，已开启的自动同步会暂停。`,
             confirmText: '恢复',
         },
     });
@@ -78,8 +80,8 @@ function askClear() {
         reload: true,
         confirm: {
             danger: true,
-            title: '清空全部账本数据？',
-            note: '角色、物价、收益流水、速记单价、上线记录与点卡口径、账号记录与目标都会清空。清除前不会自动备份，想留一份就先「导出」。主题与字号不受影响。',
+            title: '清空本机账本？',
+            note: '本机的角色、物价、收益流水、速记单价、上线记录与点卡口径、账号记录和目标都会清空。已开启的自动同步会暂停。清空前不会自动备份，需要留存请先导出。',
             confirmText: '清除',
         },
     });
@@ -147,6 +149,15 @@ function askClear() {
                 </div>
             </template>
         </SettingsRow>
+        <SettingsRow label="在线同步">
+            <SlotButton
+                icon="refresh"
+                label="打开在线同步"
+                text="管理"
+                :disabled="operationBusy || !desktop"
+                @click="syncOpen = true"
+            />
+        </SettingsRow>
         <div class="danger-zone">
             <SettingsRow label="清除">
                 <SlotButton
@@ -169,6 +180,7 @@ function askClear() {
             <p v-if="warning" class="note warning">{{ warning }}</p>
         </div>
     </LedgerSection>
+    <SyncDialog v-model:open="syncOpen" />
     <BackupHistory
         v-if="backupsOpen"
         :busy="operationBusy"

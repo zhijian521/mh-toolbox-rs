@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => {
     return {
         rules: vi.fn(),
         migrate: vi.fn(),
+        restoreCloud: vi.fn(),
         roster: domain(),
         prices: domain(),
         income: domain(),
@@ -20,6 +21,7 @@ const mocks = vi.hoisted(() => {
 
 vi.mock('./services/game-data', () => ({ loadGameData: mocks.rules }));
 vi.mock('./services/legacy-startup', () => ({ importLegacyOnStartup: mocks.migrate }));
+vi.mock('./services/auto-sync', () => ({ restoreCloudAtStartup: mocks.restoreCloud }));
 vi.mock('./views/characters/roster', () => ({
     loadRoster: mocks.roster.load,
     useRoster: () => mocks.roster,
@@ -57,6 +59,7 @@ vi.mock('./views/accounts/daily-sync', () => ({
 beforeEach(() => {
     vi.resetAllMocks();
     mocks.rules.mockResolvedValue(undefined);
+    mocks.restoreCloud.mockResolvedValue(undefined);
     for (const domain of [
         mocks.roster,
         mocks.prices,
@@ -80,7 +83,10 @@ describe('启动数据边界', () => {
             new Promise<void>((resolve) => (releaseIncome = resolve)),
         );
         const startup = initializeData();
-        await Promise.resolve();
+        await vi.waitFor(() => expect(mocks.online.load).toHaveBeenCalledOnce());
+        expect(mocks.restoreCloud.mock.invocationCallOrder[0]).toBeLessThan(
+            mocks.online.load.mock.invocationCallOrder[0],
+        );
         expect(mocks.accounts.load).not.toHaveBeenCalled();
         expect(mocks.online.load).toHaveBeenCalledOnce();
         expect(mocks.goals.load).toHaveBeenCalledOnce();

@@ -430,11 +430,16 @@ export default async function run(ctx) {
             t.check('字号还原', (await readScale()) === original, `还原到「${back}」`);
         });
 
-        await t.step('数据卡三枚按钮都在', async () => {
+        await t.step('数据卡包含账本操作与在线同步入口', async () => {
             const labels = await cdp.evaluate(
                 `[...document.querySelectorAll('[aria-label]')].map((e) => e.getAttribute('aria-label'))`,
             );
-            for (const need of ['导出账本到文件', '从备份文件导入账本', '清空全部账本数据']) {
+            for (const need of [
+                '导出账本到文件',
+                '从备份文件导入账本',
+                '清空全部账本数据',
+                '打开在线同步',
+            ]) {
                 t.check(`按钮「${need}」在`, labels.includes(need));
             }
         });

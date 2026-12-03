@@ -28,6 +28,7 @@ mod store;
  * 序列化、SQLite 都不认 Win32，唯一带平台味的对话框整个交给 `tauri-plugin-dialog`。
  * 所以这里没有 `#[cfg(windows)]`——别因为相邻几行都有就顺手加上。 */
 mod backup;
+mod cloud_sync;
 mod window_layout;
 
 /// 前端「关于」要的那点信息。
@@ -330,6 +331,7 @@ fn command_table() -> tauri_specta::Builder<tauri::Wry> {
             ghost::ghost_probe,
             ocr_image::ocr_frame,
             backup::data_export,
+            cloud_sync::cloud_sync,
             backup::data_import,
             backup::data_import_payload,
             backup::legacy_data_read,
@@ -378,6 +380,7 @@ fn command_table() -> tauri_specta::Builder<tauri::Wry> {
             fengyao::fengyao_set_speech,
             fengyao::fengyao_preview_speech,
             backup::data_export,
+            cloud_sync::cloud_sync,
             backup::data_import,
             backup::data_import_payload,
             backup::legacy_data_read,

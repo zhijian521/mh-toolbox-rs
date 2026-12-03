@@ -2,6 +2,7 @@
 import { computed, onScopeDispose, ref } from 'vue';
 import AppNotice from '../../components/AppNotice.vue';
 import SegmentedPills from '../../components/SegmentedPills.vue';
+import { confirmAutoSyncBeforeLeaving } from '../../composables/use-auto-sync-leave';
 import { confirmDiscardDrafts } from '../../composables/use-draft-guard';
 import { activeAppShell, saveAppShell, type AppShell } from '../../services/app-shell';
 import { flushPendingWrites } from '../../services/persist';
@@ -37,6 +38,7 @@ async function switchShell(shell: string) {
             error.value = '账本还有改动未保存，请重试保存后再切换。';
             return;
         }
+        if (!(await confirmAutoSyncBeforeLeaving('切换')) || disposed || props.disabled) return;
         if (!saveAppShell(shell)) {
             error.value = '无法保存界面选择，请检查本机存储后重试。';
             return;

@@ -2596,18 +2596,20 @@ export default async function liquidShell({ cdp, t, ui }) {
         '账本操作与当前环境的能力一致',
         await cdp.evaluate(`(() => {
         const actions = [...document.querySelectorAll('.settings-data glass-button')];
-        return actions.length === 5 && actions.every(el => el.hasAttribute('disabled') === ${!desktop});
+        return actions.length === 6 &&
+            actions.some(el => el.getAttribute('aria-label') === '打开在线同步') &&
+            actions.every(el => el.hasAttribute('disabled') === ${!desktop});
     })()`),
     );
     if (desktop) {
-        const clearConfirm = '.glass-dialog[open][aria-label="清空全部账本？"]';
+        const clearConfirm = '.glass-dialog[open][aria-label="清空本机账本？"]';
         await ui.clickText('.settings-data glass-button', '清除', { exact: true });
         await ui.waitFor(`!!document.querySelector('${clearConfirm}')`);
         t.check(
-            '清空账本前提示不可撤销、不会自动备份并建议先导出',
+            '清空本机前提示不可撤销、暂停自动同步和先行导出',
             await cdp.evaluate(`(() => {
             const note = document.querySelector('${clearConfirm} p')?.textContent ?? '';
-            return ['无法撤销', '不会自动备份', '先导出'].every(text => note.includes(text));
+            return ['无法撤销', '自动同步会暂停', '不会自动备份', '先导出'].every(text => note.includes(text));
         })()`),
         );
         await ui.clickText(`${clearConfirm} footer glass-button`, '取消', { exact: true });

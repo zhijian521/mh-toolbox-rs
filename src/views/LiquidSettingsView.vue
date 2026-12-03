@@ -3,6 +3,7 @@ import AppNotice from '../components/AppNotice.vue';
 import { computed, onMounted, ref } from 'vue';
 import { hasDesktop, openExternal } from '../services/desktop';
 import { backupTime, useBackups } from './settings/use-backups';
+import SyncDialog from './settings/SyncDialog.vue';
 import { useLedgerOperations } from './settings/use-ledger-operations';
 import {
     dataClear,
@@ -37,6 +38,7 @@ const {
 } = useLiquidPreferences();
 const { info, version } = useAppInfo();
 const desktop = hasDesktop();
+const syncOpen = ref(false);
 
 const { busy, message, messageKind, warning, run } = useLedgerOperations();
 const ledgerDisabled = computed(() => !desktop || busy.value);
@@ -71,8 +73,8 @@ function askClear() {
         reload: true,
         confirm: {
             danger: true,
-            title: '清空全部账本？',
-            note: '所有账本数据会被删除，无法撤销。清除前不会自动备份，需要留存请先导出。',
+            title: '清空本机账本？',
+            note: '本机账本将清空，无法撤销。已开启的自动同步会暂停。清空前不会自动备份，需要留存请先导出。',
             confirmText: '清除',
         },
     });
@@ -102,7 +104,7 @@ function restore(entry: BackupEntry) {
         confirm: {
             danger: true,
             title: '恢复这份备份？',
-            note: `${new Date(entry.createdAt).toLocaleString('zh-CN')} 的账本会覆盖当前内容。`,
+            note: `${new Date(entry.createdAt).toLocaleString('zh-CN')} 的账本会覆盖本机内容，已开启的自动同步会暂停。`,
             confirmText: '恢复',
         },
     });
@@ -327,6 +329,16 @@ function applyWallpaper(url: string) {
                         >恢复</GlassButton
                     >
                 </SettingsRow>
+                <SettingsRow layout="glass" label="在线同步">
+                    <GlassButton
+                        size="small"
+                        :disabled="ledgerDisabled"
+                        aria-label="打开在线同步"
+                        aria-haspopup="dialog"
+                        @click="syncOpen = true"
+                        >管理</GlassButton
+                    >
+                </SettingsRow>
                 <AppNotice v-if="backupsWarning" role="status" class="receipt error" tone="error">
                     自动备份未完成：{{ backupsWarning }}
                 </AppNotice>
@@ -434,6 +446,7 @@ function applyWallpaper(url: string) {
             </section>
         </GlassDialog>
     </section>
+    <SyncDialog v-model:open="syncOpen" glass />
 </template>
 
 <style scoped>

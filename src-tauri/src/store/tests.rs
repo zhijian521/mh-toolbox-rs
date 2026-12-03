@@ -233,6 +233,39 @@ fn warehouse_round_trip_backup_clear_and_legacy_startup_guard() {
 }
 
 #[test]
+fn local_replacement_marks_clear_and_import_even_when_contents_match() {
+    let dir = TempDir::new(9121);
+    let mut conn = open_at(dir.base()).unwrap();
+    assert_eq!(local_replacement(&conn).unwrap(), None);
+    clear_records(&mut conn).unwrap();
+    let cleared = local_replacement(&conn).unwrap().unwrap();
+    let empty = backup(&conn).unwrap();
+    replace_backup(&mut conn, empty, false).unwrap();
+    drop(conn);
+    let reopened = open_at(dir.base()).unwrap();
+    assert_ne!(local_replacement(&reopened).unwrap().unwrap(), cleared);
+}
+
+#[test]
+fn guarded_restore_preserves_ledger_changed_since_preview() {
+    let dir = TempDir::new(9120);
+    let mut conn = open_at(dir.base()).unwrap();
+    let reviewed = backup(&conn).unwrap();
+    let mut remote = backup(&conn).unwrap();
+    remote.characters = vec![serde_json::json!({ "id": "remote" })];
+    let local = serde_json::json!({ "id": "new-local" });
+    save_records(&mut conn, &CHARACTERS, std::slice::from_ref(&local)).unwrap();
+    let guard = |tx: &Connection| {
+        if read_backup(tx)?.characters != reviewed.characters {
+            return Err("本机账本已变化".into());
+        }
+        Ok(())
+    };
+    assert!(replace_backup_guarded(&mut conn, remote, false, Some(&guard), |_| Ok(())).is_err());
+    assert_eq!(load_records(&conn, &CHARACTERS).unwrap(), vec![local]);
+}
+
+#[test]
 fn warehouse_import_failure_rolls_back_other_domains() {
     let dir = TempDir::new(911);
     let mut conn = open_at(dir.base()).unwrap();

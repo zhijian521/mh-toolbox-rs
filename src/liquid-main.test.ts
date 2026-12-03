@@ -6,6 +6,9 @@ type RouteGuard = (to?: Route, from?: Route) => Promise<void | boolean> | boolea
 const host = vi.hoisted(() => ({
     startup: vi.fn<typeof import('./services/legacy-startup').importLegacyOnStartup>(),
     rules: vi.fn<() => Promise<void>>(),
+    restoreCloud: vi.fn<() => Promise<void>>(),
+    startAutoSync: vi.fn(),
+    finishAutoSync: vi.fn(),
     flushDaily: vi.fn<() => Promise<boolean>>(),
     beforeRoute: vi.fn<(guard: RouteGuard) => void>(),
     notify: vi.fn(),
@@ -22,6 +25,13 @@ vi.mock('vue-router', () => ({
     createWebHashHistory: vi.fn(),
 }));
 vi.mock('./services/legacy-startup', () => ({ importLegacyOnStartup: host.startup }));
+vi.mock('./services/auto-sync', () => ({
+    restoreCloudAtStartup: host.restoreCloud,
+    startAutoSync: host.startAutoSync,
+}));
+vi.mock('./composables/use-auto-sync-leave', () => ({
+    confirmAutoSyncBeforeLeaving: host.finishAutoSync,
+}));
 vi.mock('./services/game-data', () => ({ loadGameData: host.rules }));
 vi.mock('./liquid-ledger-data', () => ({ flushLiquidDailySync: host.flushDaily }));
 vi.mock('./composables/use-confirm', () => ({ askConfirm: host.notify }));
@@ -35,6 +45,8 @@ beforeEach(() => {
     vi.resetAllMocks();
     host.startup.mockResolvedValue(undefined);
     host.rules.mockResolvedValue(undefined);
+    host.restoreCloud.mockResolvedValue(undefined);
+    host.finishAutoSync.mockResolvedValue(true);
     host.flushDaily.mockResolvedValue(true);
 });
 
@@ -55,6 +67,7 @@ it('玻璃窗口在保存准备期间保持打开，写入失败时由用户决�
     expect(host.flushDaily).not.toHaveBeenCalled();
     expect(await canClose()).toBe(true);
     expect(confirm).not.toHaveBeenCalled();
+    expect(host.finishAutoSync).toHaveBeenCalledExactlyOnceWith('退出');
     expect(await canClose()).toBe(false);
     expect(await canClose()).toBe(true);
     expect(confirm).toHaveBeenCalledTimes(2);
@@ -112,10 +125,18 @@ it('直达业务页与系统退出都等待同一次旧账检测，完成后提�
     await Promise.resolve();
     expect(entered).toBe(false);
     expect(host.flush).not.toHaveBeenCalled();
+    let finishCloud!: () => void;
+    host.restoreCloud.mockReturnValue(new Promise((resolve) => { finishCloud = resolve; }));
     finish(notice);
+    await Promise.resolve();
+    expect(host.restoreCloud).toHaveBeenCalledOnce();
+    expect(entered).toBe(false);
+    expect(host.startAutoSync).not.toHaveBeenCalled();
+    finishCloud();
     await entering;
     expect(await closing).toBe(true);
     expect(host.startup).toHaveBeenCalledTimes(1);
+    expect(host.startAutoSync).toHaveBeenCalledOnce();
     expect(host.notify).toHaveBeenCalledWith({ ...notice, confirmText: '知道了', cancelText: '' });
 });
 

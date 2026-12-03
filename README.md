@@ -24,6 +24,8 @@
 
 从旧版 Electron 升级时，空账本首次启动可检测并导入旧数据。已有账本可在设置页手动预览并导入旧版资料。导入为整份替换，替换前自动备份，旧文件保留原样。
 
+两种界面的设置页都支持在不同电脑之间同步账本，服务器地址由安装包预设。部署和邀请码管理见 [在线同步服务](sync-server/README.md)。
+
 ## 开发
 
 项目基于 Rust、Tauri 2、Vue 3、TypeScript 和 SQLite。Windows 开发需要 Node.js 22、Rust、Visual Studio C++ Build Tools 和 Windows SDK。工具链版本与本机配置见 [协作约定](AGENTS.md)及 [打包说明](docs/RELEASE.md)。

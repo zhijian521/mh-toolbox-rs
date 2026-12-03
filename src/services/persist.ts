@@ -25,6 +25,8 @@ export interface Persist {
 
 const writers = new Map<string, Persist>();
 const replacementActive = ref(false);
+const desktopWriteRevision = ref(0);
+export const ledgerWriteRevision = readonly(desktopWriteRevision);
 export const ledgerWritesBlocked = readonly(replacementActive);
 const ledgerDrains = new Set<() => boolean>();
 
@@ -33,15 +35,26 @@ export function registerLedgerDrain(drain: () => boolean) {
     return () => ledgerDrains.delete(drain);
 }
 
+function drainLedgerWrites() {
+    for (const drain of ledgerDrains) {
+        if (!drain()) throw new Error('仍有数据未同步，请先重试同步');
+    }
+}
+
+/** 后台上传读取一致的 SQLite 快照，等待落库但无需锁住业务写入。 */
+export async function prepareLedgerSnapshot(): Promise<boolean> {
+    if (replacementActive.value) return false;
+    drainLedgerWrites();
+    return (await flushPendingWrites()) && !replacementActive.value;
+}
+
 /** 整账替换前先收齐防抖队列，替换期间暂停领域写入。 */
 export async function withLedgerReplacement<T>(
     replace: () => Promise<T>,
     waitsForReload: (result: T) => boolean,
 ): Promise<T> {
     if (replacementActive.value) throw new Error('账本正在替换，请稍候');
-    for (const drain of ledgerDrains) {
-        if (!drain()) throw new Error('仍有数据未同步，请先重试同步');
-    }
+    drainLedgerWrites();
     replacementActive.value = true;
     let reloading = false;
     try {
@@ -94,6 +107,7 @@ export function createPersist(options: PersistOptions): Persist {
             try {
                 const ok = await options.writeRemote();
                 options.writeError.value = ok ? '' : '这一笔没写进数据库，检查一下磁盘空间';
+                if (ok) desktopWriteRevision.value += 1;
                 return ok;
             } catch (error) {
                 console.error(options.label + '写入排队时出错', error);

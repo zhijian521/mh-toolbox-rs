@@ -31,7 +31,13 @@ jobs:
           workspaces: src-tauri
       - run: npm ci
       # npm 的 predesktop:build 先核对版本；Tauri 随后构建前端与 NSIS。
-      - run: npm run desktop:build
+      - name: 构建带在线同步的安装包
+        shell: pwsh
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:MH_SYNC_SERVER_URL)) { throw '在线同步地址不能为空' }
+          npm run desktop:build
+        env:
+          MH_SYNC_SERVER_URL: ${{ vars.MH_SYNC_SERVER_URL || 'https://mh-sync.yuwb.dev' }}
       - name: 整理安装包与校验值
         id: package
         shell: pwsh

@@ -6,6 +6,8 @@
 
 [Windows 安装包工作流](../.github/workflows/package.yml)也可手动运行。选择待发布的分支或标签，工作流会上传安装包、`SHA256SUMS.txt` 和 `SOURCE.txt`，产物保留 14 天。维护者验收后将附件上传到 GitHub Releases。
 
+官方工作流默认编入 `https://mh-sync.yuwb.dev`，也可通过仓库变量 `MH_SYNC_SERVER_URL` 指定 HTTPS 源地址。手动打官方包时，在根目录 `.env` 或环境变量指定同一地址。发包前先备份同步服务数据目录并更新服务端，再用隔离账本按 [在线同步验收流程](../sync-server/README.md#指定验证) 验收实际安装包和旧版覆盖安装。
+
 ## 运行条件
 
 - Windows 10 2004（19041）及以上、Windows 11 x64。安装器检查 `dxcore.dll`、`d3d12.dll`、`dxgi.dll`，界面要求 WebView2 123 或更新版本，缺失时由安装器联网引导安装。

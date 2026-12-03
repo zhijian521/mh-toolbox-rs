@@ -6,7 +6,9 @@ import { startLiquidTiming } from './liquid-timing';
 import { DEFAULT_PATH, NAV_ITEMS } from './navigation';
 import { TOOLS, type ToolPage } from './tools';
 import { askConfirm } from './composables/use-confirm';
-import { importLegacyOnStartup } from './services/legacy-startup';
+import { confirmAutoSyncBeforeLeaving } from './composables/use-auto-sync-leave';
+import { prepareLedgerStartup } from './services/ledger-startup';
+import { startAutoSync } from './services/auto-sync';
 import { confirmDiscardDrafts } from './composables/use-draft-guard';
 import { guardWindowClose } from './services/desktop';
 import { loadGameData } from './services/game-data';
@@ -104,7 +106,10 @@ const router = createRouter({
 });
 
 // 外壳可以先绘制。业务页进入前等待旧账检测和游戏规则，直达工具时也能读到活动。
-const startup = importLegacyOnStartup();
+const startup = prepareLedgerStartup().then((notice) => {
+    startAutoSync();
+    return notice;
+});
 const gameRules = loadGameData();
 router.beforeEach(async () => {
     await Promise.all([startup, gameRules]);
@@ -122,6 +127,6 @@ void guardWindowClose(async () => {
     const { flushLiquidDailySync } = await import('./liquid-ledger-data');
     const synced = await flushLiquidDailySync();
     const saved = await flushPendingWrites();
-    if (synced && saved) return true;
+    if (synced && saved) return confirmAutoSyncBeforeLeaving('退出');
     return window.confirm('仍有改动未保存，确定退出吗？');
 });

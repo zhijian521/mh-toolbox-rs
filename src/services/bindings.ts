@@ -76,6 +76,7 @@ export const commands = {
 	 *  那一刻没有任何理由去读一遍库（还得开一次 SQLite 连接）。
 	 */
 	dataExport: () => __TAURI_INVOKE<string | null>("data_export"),
+	cloudSync: (request: Value) => __TAURI_INVOKE<Value>("cloud_sync", { request }),
 	/**
 	 *  导入：选文件 → 大小 / 信封 / 记录校验 → 自动备份当前数据 → **一个事务**整份替换。
 	 * 
